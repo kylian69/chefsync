@@ -38,6 +38,16 @@ test('écran de service lisible et tactile @affichage', async ({ page }, info) =
   )
   expect(clipped).toBe(0)
   if (shots) await page.screenshot({ path: `${shots}/${info.project.name}-service.png`, fullPage: true })
+  // « Nouveau bon » en bas, entièrement visible ; en bas de page, rien n'est caché sous la barre.
+  const vp = page.viewportSize()!
+  const add = await page.getByRole('button', { name: '＋ Nouveau bon' }).boundingBox()
+  expect(add!.y + add!.height).toBeLessThanOrEqual(vp.height)
+  expect(add!.y).toBeGreaterThan(vp.height / 2)
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  const bar = await page.getByRole('navigation', { name: 'Actions' }).boundingBox()
+  const last = await page.getByRole('button', { name: 'Nouveau service' }).boundingBox()
+  expect(last!.y + last!.height).toBeLessThanOrEqual(bar!.y)
+  if (shots) await page.screenshot({ path: `${shots}/${info.project.name}-bas.png` })
 
   await card(page, 'T4').getByRole('button', { name: '＋ Suppl.' }).click()
   if (shots) await page.screenshot({ path: `${shots}/${info.project.name}-garniture.png` })

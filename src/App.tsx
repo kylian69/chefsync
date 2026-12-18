@@ -125,8 +125,10 @@ export function App() {
     ' réclamés'
 
   return (
-    <div className="mx-auto max-w-[1180px] px-[clamp(10px,2vw,26px)] pb-6 [padding-top:env(safe-area-inset-top)]">
-      <header className="sticky top-0 z-[2] flex flex-wrap items-center gap-[7px] bg-bg pt-2 pb-3 max-[690px]:gap-[5px]">
+    <div className="mx-auto max-w-[1180px] [padding-top:env(safe-area-inset-top)] [padding-right:max(clamp(10px,2vw,26px),env(safe-area-inset-right))] [padding-bottom:calc(84px+env(safe-area-inset-bottom))] [padding-left:max(clamp(10px,2vw,26px),env(safe-area-inset-left))]">
+      {/* Bande opaque sous la barre d'état d'iOS (heure, réseau) : rien ne défile dessous. */}
+      <div aria-hidden className="fixed inset-x-0 top-0 z-[3] h-[env(safe-area-inset-top)] bg-bg" />
+      <header className="sticky top-[env(safe-area-inset-top)] z-[2] flex flex-wrap items-center gap-[7px] bg-bg pt-2 pb-3 max-[690px]:gap-[5px]">
         <strong className="text-[21px] tracking-[-.7px] max-[620px]:text-base">
           <span
             className={'mr-1.5 inline-block size-[9px] rounded-full ' + (wake === 'on' ? 'bg-ok' : 'bg-hot')}
@@ -135,16 +137,25 @@ export function App() {
           />
           ChefSync
         </strong>
-        <small id="meta" className="text-[13px] font-semibold text-muted max-[690px]:order-5 max-[690px]:w-full">
+        <small id="meta" className="text-[13px] font-semibold text-muted">
           {meta}
         </small>
-        <button type="button" className="btn ml-auto max-[620px]:text-[13px]" onClick={() => setPanel('stock')}>
-          Stocks
-        </button>
-        <button type="button" className="btn btn-on max-[620px]:text-[13px]" onClick={newOrder}>
-          ＋ Nouveau bon
-        </button>
       </header>
+
+      {/* Actions principales en bas, sous le pouce, hors de la barre d'état (portrait et paysage). */}
+      <nav
+        aria-label="Actions"
+        className="fixed inset-x-0 bottom-0 z-[3] border-t border-line bg-bg/95 pt-2 backdrop-blur [padding-right:max(12px,env(safe-area-inset-right))] [padding-bottom:max(10px,env(safe-area-inset-bottom))] [padding-left:max(12px,env(safe-area-inset-left))]"
+      >
+        <div className="mx-auto flex max-w-[1180px] gap-2">
+          <button type="button" className="btn min-h-14 px-5" onClick={() => setPanel('stock')}>
+            Stocks
+          </button>
+          <button type="button" className="btn btn-on min-h-14 flex-1 text-lg" onClick={newOrder}>
+            ＋ Nouveau bon
+          </button>
+        </div>
+      </nav>
 
       {state.demo && (
         <p className="warn my-2" role="status">
