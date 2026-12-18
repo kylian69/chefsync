@@ -29,6 +29,6 @@
 ## Phase 3 — Après le premier service
 
 - [ ] Corrections issues du service
-- [x] Historique des services (date, midi / soir, clôture) et statistiques (#PR)
+- [x] Historique des services (date, midi / soir, clôture) et statistiques (#2)
 - [ ] Revue croisée par Codex (données, déploiement)
 - [ ] Synchronisation multi-utilisateur, extension à toute la cuisine
