@@ -1,0 +1,99 @@
+@import 'tailwindcss';
+
+/* Palette et proportions de l'interface A de la V4 (reference/v4/index.html). */
+@theme {
+  --color-bg: #0d1416;
+  --color-panel: #192326;
+  --color-deep: #0e191d;
+  --color-line: #354347;
+  --color-accent: #ffd083;
+  --color-muted: #a9bbbd;
+  --color-hot: #ff9e84;
+  --color-ok: #8fe0bc;
+  --color-ink: #f8f6ee;
+  --color-claimed: #ffac91;
+  --color-waiting: #9edccd;
+  --color-gold: #ffda8b;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--color-bg);
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    color: var(--color-ink);
+    font: 16px var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    overscroll-behavior-y: none;
+  }
+  button {
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  dialog::backdrop {
+    background: #060809cc;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply min-h-11 rounded-[9px] border border-line bg-panel px-2.5 py-2.5 text-sm font-[650] text-ink transition-transform hover:border-muted active:scale-[.97] disabled:opacity-40 disabled:active:scale-100;
+  }
+  .btn-on {
+    @apply border-transparent bg-accent text-[#152122];
+  }
+  .btn-green {
+    @apply border-transparent bg-[#9be2bd] text-[#102b20];
+  }
+  .btn-mini {
+    @apply min-h-[38px] p-1.5 text-[13px] text-muted;
+  }
+  .btn[aria-pressed='true'] {
+    @apply border-[#ffc873] bg-[#3d3324] text-[#ffdb9d];
+  }
+  .panel {
+    @apply rounded-[15px] border border-line bg-panel p-3;
+  }
+  .field {
+    @apply rounded-[10px] border border-[#465156] bg-[#101517] p-2.5 font-[650] text-ink;
+  }
+  .vip {
+    @apply rounded-md bg-[#ffda8a] px-2 py-1 text-xs font-bold tracking-[1px] text-[#422c08];
+  }
+  .memo {
+    @apply border-l-[3px] border-accent bg-[#ffcc6010] px-2.5 py-2 whitespace-pre-wrap text-[#ffe4b2] [overflow-wrap:anywhere];
+  }
+  .line {
+    @apply max-w-full rounded-lg bg-[#263439] px-2.5 py-2 text-left font-semibold text-[#f6faf8] [overflow-wrap:anywhere] max-[520px]:px-1.5 max-[520px]:py-1.5 max-[520px]:text-[13px];
+  }
+  .line-changed {
+    @apply border border-[#e5ba69] bg-[#443622] text-[#ffe1a3];
+  }
+  .line-more {
+    @apply border border-dashed border-[#659e8b] bg-transparent text-[#a7e8d1];
+  }
+  .warn {
+    @apply rounded-[9px] bg-[#743324] p-2.5 font-[650] text-[#ffe8d9];
+  }
+  .tone-red {
+    @apply text-hot;
+  }
+  .tone-green {
+    @apply text-ok;
+  }
+  .tone-exact {
+    @apply text-[#e1e9ed];
+  }
+}

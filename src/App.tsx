@@ -1,0 +1,248 @@
+import { useEffect, useRef, useState } from 'react'
+import { applyCustom, sum, totals, zeros } from './domain/calc'
+import { prepareCommit, removeMessage, uid } from './domain/service'
+import type { Order } from './domain/types'
+import { applyUpdate, onUpdateReady } from './pwa'
+import { useService } from './store/useService'
+import { LastSent, Lanes, Tables, Tiles, type CardActions } from './ui/Board'
+import { Dialog, shield } from './ui/common'
+import { CustomDialog } from './ui/CustomDialog'
+import { OrderDialog, type Draft, type OrderEditing } from './ui/OrderDialog'
+import { HistoryDialog, StockDialog } from './ui/StockHistory'
+
+type Panel = null | 'order' | 'stock' | 'history'
+interface CustomTarget {
+  /** uid du bon actif, ou null pour le brouillon de la fenêtre « bon ». */
+  uid: string | null
+  rowIndex: number | null
+}
+
+export function App() {
+  const { state, canUndo, saveError, dispatch, undo } = useService()
+  const [panel, setPanel] = useState<Panel>(null)
+  const [editing, setEditing] = useState<OrderEditing | null>(null)
+  const [editKey, setEditKey] = useState(0)
+  const [custom, setCustom] = useState<CustomTarget | null>(null)
+  const [customKey, setCustomKey] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
+  const [updateReady, setUpdateReady] = useState(false)
+  const askedStock = useRef(false)
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  useEffect(() => onUpdateReady(setUpdateReady), [])
+
+  // Premier service réel : on commence par la saisie des stocks.
+  useEffect(() => {
+    if (!state || askedStock.current) return
+    askedStock.current = true
+    if (!state.demo && !state.stockReady && !state.orders.length) setPanel('stock')
+  }, [state])
+
+  if (!state) return <p className="p-6 text-muted">Chargement…</p>
+
+  const t = totals(state.orders)
+  const close = () => {
+    setPanel(null)
+    shield()
+  }
+
+  function openOrder(draft: Draft, original?: Order) {
+    setEditing({ draft, original, step: 1 })
+    setEditKey((k) => k + 1)
+    setPanel('order')
+  }
+  const newOrder = () =>
+    openOrder({
+      uid: uid(),
+      id: '',
+      num: '',
+      zone: -1,
+      bis: false,
+      covers: '',
+      q: zeros(11),
+      mods: [],
+      vip: false,
+      note: '',
+      call: false,
+      alert: false,
+      createdAt: Date.now(),
+    })
+
+  const act: CardActions = {
+    edit: (o) => openOrder(structuredClone(o), o),
+    custom: (o, rowIndex) => {
+      setCustom({ uid: o.uid, rowIndex })
+      setCustomKey((k) => k + 1)
+    },
+    entrees: (o) => dispatch({ type: 'entrees', uid: o.uid }),
+    oven: (o) => dispatch({ type: 'oven', uid: o.uid, now: Date.now() }),
+    claim: (o) => dispatch({ type: 'claim', uid: o.uid }),
+    send: (o) => dispatch({ type: 'send', uid: o.uid, now: Date.now() }),
+  }
+
+  function commitOrder(order: Order, direct: boolean) {
+    const original = editing?.original && state!.orders.find((o) => o.uid === order.uid)
+    const p = prepareCommit(order, original || undefined, direct)
+    if (p.warning && !window.confirm(p.warning + ' Continuer ?')) return
+    dispatch({ type: 'saveOrder', order: p.order })
+    close()
+  }
+
+  function removeOrder(o: Order) {
+    const current = state!.orders.find((x) => x.uid === o.uid)
+    if (!current || !window.confirm(removeMessage(current))) return
+    dispatch({ type: 'removeOrder', uid: o.uid })
+    close()
+  }
+
+  function reset(toDemo: boolean) {
+    const msg = toDemo
+      ? 'Charger les bons fictifs et remplacer le service et son historique ?'
+      : 'Nouveau service ? Les bons, l’historique du service et les stocks seront remis à zéro.'
+    if (!window.confirm(msg)) return
+    dispatch({ type: toDemo ? 'demo' : 'newService', now: Date.now() })
+    if (!toDemo) setPanel('stock')
+  }
+
+  const customOrder =
+    custom && (custom.uid === null ? editing?.draft : state.orders.find((o) => o.uid === custom.uid))
+
+  const covers = sum(state.orders.map((o) => o.covers))
+  const meta =
+    (state.demo ? 'DÉMO · ' : '') +
+    state.orders.length +
+    ' tables · ' +
+    covers +
+    ' couverts · ' +
+    sum(t.all) +
+    ' plats · ' +
+    sum(t.called) +
+    ' réclamés'
+
+  return (
+    <div className="mx-auto max-w-[1180px] px-[clamp(10px,2vw,26px)] pb-6 [padding-top:env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-[2] flex flex-wrap items-center gap-[7px] bg-bg pt-2 pb-3 max-[690px]:gap-[5px]">
+        <strong className="text-[21px] tracking-[-.7px] max-[620px]:text-base">
+          <span className="mr-1.5 inline-block size-[9px] rounded-full bg-ok" />
+          ChefSync
+        </strong>
+        <small id="meta" className="text-[13px] font-semibold text-muted max-[690px]:order-5 max-[690px]:w-full">
+          {meta}
+        </small>
+        <button type="button" className="btn ml-auto max-[620px]:text-[13px]" onClick={() => setPanel('stock')}>
+          Stocks
+        </button>
+        <button type="button" className="btn btn-on max-[620px]:text-[13px]" onClick={newOrder}>
+          ＋ Nouveau bon
+        </button>
+      </header>
+
+      {state.demo && (
+        <p className="warn my-2" role="status">
+          Mode démo · bons fictifs. Touchez « Nouveau service » avant le vrai service.
+        </p>
+      )}
+      {!state.demo && !state.stockReady && (
+        <p className="my-2 flex flex-wrap items-center gap-2 rounded-[9px] border border-accent p-2.5 text-accent" role="status">
+          Stocks non saisis pour ce service.
+          <button type="button" className="btn btn-on" onClick={() => setPanel('stock')}>
+            Saisir les stocks
+          </button>
+        </p>
+      )}
+      {saveError && (
+        <p className="my-2 font-semibold text-hot" role="alert">
+          {saveError}
+        </p>
+      )}
+
+      <main>
+        <Tiles state={state} t={t} />
+        <LastSent state={state} onHistory={() => setPanel('history')} />
+        <Lanes orders={state.orders} now={now} act={act} />
+        <Tables state={state} t={t} />
+      </main>
+
+      <aside className="my-2 text-[13px] text-muted">
+        Att. = en attente · Récl. = réclamé · Écart = stock − total des bons en cours · Citron en quarts
+      </aside>
+      <footer className="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" className="btn" disabled={!canUndo} onClick={undo}>
+          ↶ Annuler l’action
+        </button>
+        <button type="button" className="btn" onClick={() => reset(true)}>
+          Exemple
+        </button>
+        <button type="button" className="btn" onClick={() => reset(false)}>
+          Nouveau service
+        </button>
+        {updateReady && (
+          <button
+            type="button"
+            className="btn ml-auto border-accent text-accent"
+            onClick={() => window.confirm('Installer la nouvelle version ? L’écran va se recharger. Les bons sont conservés.') && applyUpdate()}
+          >
+            Mise à jour disponible
+          </button>
+        )}
+      </footer>
+      <aside className="my-2 text-[13px] text-muted">
+        Les rappels sont visibles sur cet écran ouvert. Pas d’alarme en arrière-plan. Données enregistrées sur cet appareil.
+      </aside>
+
+      <Dialog open={panel === 'order' && !!editing} onClose={close} label="Bon">
+        {editing && (
+          <OrderDialog
+            key={editKey}
+            editing={editing}
+            setEditing={setEditing}
+            orders={state.orders}
+            onClose={close}
+            onCommit={commitOrder}
+            onRemove={removeOrder}
+            onCustom={(rowIndex) => {
+              setCustom({ uid: null, rowIndex })
+              setCustomKey((k) => k + 1)
+            }}
+          />
+        )}
+      </Dialog>
+      <Dialog open={panel === 'stock'} onClose={close} label="Stocks">
+        <StockDialog
+          stock={state.stock}
+          onClose={close}
+          onSave={(stock) => {
+            dispatch({ type: 'setStock', stock })
+            close()
+          }}
+        />
+      </Dialog>
+      <Dialog open={panel === 'history'} onClose={close} label="Historique">
+        <HistoryDialog sent={state.sent} onClose={close} />
+      </Dialog>
+      <Dialog open={!!custom && !!customOrder} onClose={() => setCustom(null)} label="Garniture">
+        {custom && customOrder && (
+          <CustomDialog
+            key={customKey}
+            order={customOrder}
+            rowIndex={custom.rowIndex}
+            live={custom.uid !== null}
+            onClose={() => setCustom(null)}
+            onApply={(rowIndex, many, delta) => {
+              if (custom.uid !== null) {
+                dispatch({ type: 'customize', uid: custom.uid, rowIndex, many, delta })
+                shield()
+              } else if (editing) {
+                setEditing({ ...editing, draft: applyCustom(editing.draft, rowIndex, many, delta) })
+              }
+              setCustom(null)
+            }}
+          />
+        )}
+      </Dialog>
+    </div>
+  )
+}
