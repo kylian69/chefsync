@@ -1,0 +1,8 @@
+# Claude Code : réglages personnels et worktrees locaux (jamais versionnés)
+.claude/settings.local.json
+.claude/worktrees/
+
+# Secrets
+.env
+.env.*
+!.env.example
