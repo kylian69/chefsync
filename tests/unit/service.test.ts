@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it } from 'vitest'
-import { zeros } from '../../src/domain/calc'
+import { gaps, zeros } from '../../src/domain/calc'
 import { blank, demo, prepareCommit, reduce, removeMessage } from '../../src/domain/service'
+import { rush } from '../../src/domain/rush'
 import type { Order, ServiceState } from '../../src/domain/types'
 import { closeForTests, DB_NAME, load, save, StaleError } from '../../src/store/db'
 
@@ -94,6 +95,21 @@ describe('service', () => {
     const s = run(demo(), { type: 'newService', now: 1 })
     expect(s).toMatchObject({ demo: false, stockReady: false, orders: [], sent: [], stock: zeros(9) })
     expect(run(s, { type: 'setStock', stock: [1, 1, 1, 1, 1, 1, 1, 1, 4] }).stockReady).toBe(true)
+  })
+})
+
+describe('coup de feu fictif', () => {
+  it('25 bons, 100 couverts, 12 envois, marqué DÉMO, avec toutes les situations', () => {
+    const s = rush(1_000_000_000)
+    expect(s.demo).toBe(true)
+    expect(s.orders).toHaveLength(25)
+    expect(s.orders.reduce((n, o) => n + o.covers, 0)).toBe(100)
+    expect(s.sent).toHaveLength(12)
+    expect(new Set([...s.orders, ...s.sent].map((o) => o.id)).size).toBe(37)
+    expect(s.orders.filter((o) => o.call)).toHaveLength(9)
+    expect(s.orders.some((o) => o.start !== undefined && o.start < 1_000_000_000 - 15 * 60_000)).toBe(true)
+    expect(s.orders.some((o) => o.bis) && s.orders.some((o) => o.vip) && s.orders.some((o) => o.mods.length)).toBe(true)
+    expect(Math.min(...gaps(s.stock, s.orders))).toBeLessThan(0)
   })
 })
 

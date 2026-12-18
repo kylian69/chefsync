@@ -118,13 +118,15 @@ export function App() {
     close()
   }
 
-  function reset(toDemo: boolean) {
-    const msg = toDemo
-      ? 'Charger les bons fictifs et remplacer le service et son historique ?'
-      : 'Nouveau service ? Les bons, l’historique du service et les stocks seront remis à zéro.'
+  function reset(kind: 'demo' | 'rush' | 'newService') {
+    const msg = {
+      demo: 'Charger les bons fictifs et remplacer le service et son historique ?',
+      rush: 'Coup de feu fictif : 25 bons, 100 couverts. Remplacer le service et son historique ? Touchez « Nouveau service » ensuite pour repartir à zéro.',
+      newService: 'Nouveau service ? Les bons, l’historique du service et les stocks seront remis à zéro.',
+    }[kind]
     if (!window.confirm(msg)) return
-    dispatch({ type: toDemo ? 'demo' : 'newService', now: Date.now() })
-    if (!toDemo) setPanel('stock')
+    dispatch({ type: kind, now: Date.now() })
+    if (kind === 'newService') setPanel('stock')
   }
 
   const customOrder =
@@ -222,10 +224,13 @@ export function App() {
         <button type="button" className="btn" disabled={!canUndo} onClick={undo}>
           ↶ Annuler l’action
         </button>
-        <button type="button" className="btn" onClick={() => reset(true)}>
+        <button type="button" className="btn" onClick={() => reset('demo')}>
           Exemple
         </button>
-        <button type="button" className="btn" onClick={() => reset(false)}>
+        <button type="button" className="btn" onClick={() => reset('rush')}>
+          Coup de feu
+        </button>
+        <button type="button" className="btn" onClick={() => reset('newService')}>
           Nouveau service
         </button>
         {updateReady && (

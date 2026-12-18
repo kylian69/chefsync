@@ -3,6 +3,7 @@
 import { QUENELLE } from './catalog'
 import { applyCustom, consume, zeros } from './calc'
 import type { Delta, Order, ServiceState } from './types'
+import { rush } from './rush'
 
 /** Identifiant unique, disponible aussi hors contexte sécurisé (http sur le réseau local). */
 export function uid(): string {
@@ -66,6 +67,7 @@ export type Action =
   | { type: 'setStock'; stock: number[] }
   | { type: 'newService'; now: number }
   | { type: 'demo'; now: number }
+  | { type: 'rush'; now: number }
 
 function patch(s: ServiceState, id: string, fn: (o: Order) => Order | null): ServiceState | null {
   const k = s.orders.findIndex((o) => o.uid === id)
@@ -119,6 +121,8 @@ export function reduce(s: ServiceState, a: Action): ServiceState | null {
       return blank(a.now)
     case 'demo':
       return demo(a.now)
+    case 'rush':
+      return rush(a.now)
   }
 }
 
