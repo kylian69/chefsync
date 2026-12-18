@@ -8,6 +8,9 @@ test('premier service réel : démarre à vide sur la saisie des stocks, sans d�
   await fresh(page)
   await expect(page.locator('#meta')).toHaveText('0 tables · 0 couverts · 0 plats · 0 réclamés')
   await expect(page.getByText('Mode démo')).toHaveCount(0)
+  // L'écran est maintenu allumé pendant le service.
+  await expect(page.locator('[data-wake]')).toHaveAttribute('data-wake', 'on')
+  await expect(page.getByText('Écran maintenu allumé tant que ChefSync est affichée.')).toBeVisible()
   await top(page).getByRole('button', { name: 'Fermer' }).click()
   await expect(page.getByText('Stocks non saisis pour ce service.')).toBeVisible()
   await saveStock(page, [10, 4, 0, 4, 2, 2, 0, 0], [3, 1])
@@ -231,4 +234,13 @@ test('recette 5 : 180 couverts puis réouverture hors ligne après fermeture com
   await again.goto('/v4/')
   await expect(again.locator('strong').first()).toHaveText('Poste chaud')
   await context.setOffline(false)
+})
+
+test.describe('écran allumé refusé par l’appareil', () => {
+  test.use({ permissions: [] })
+  test('affiche la consigne de verrouillage automatique', async ({ page }) => {
+    await fresh(page)
+    await expect(page.locator('[data-wake]')).toHaveAttribute('data-wake', 'off')
+    await expect(page.getByText('régler le verrouillage automatique sur « Jamais »')).toBeVisible()
+  })
 })

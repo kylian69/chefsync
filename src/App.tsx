@@ -4,6 +4,7 @@ import { prepareCommit, removeMessage, uid } from './domain/service'
 import type { Order } from './domain/types'
 import { applyUpdate, onUpdateReady } from './pwa'
 import { useService } from './store/useService'
+import { useWakeLock } from './store/useWakeLock'
 import { LastSent, Lanes, Tables, Tiles, type CardActions } from './ui/Board'
 import { Dialog, shield } from './ui/common'
 import { CustomDialog } from './ui/CustomDialog'
@@ -27,6 +28,7 @@ export function App() {
   const [now, setNow] = useState(() => Date.now())
   const [updateReady, setUpdateReady] = useState(false)
   const askedStock = useRef(false)
+  const wake = useWakeLock()
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -126,7 +128,11 @@ export function App() {
     <div className="mx-auto max-w-[1180px] px-[clamp(10px,2vw,26px)] pb-6 [padding-top:env(safe-area-inset-top)]">
       <header className="sticky top-0 z-[2] flex flex-wrap items-center gap-[7px] bg-bg pt-2 pb-3 max-[690px]:gap-[5px]">
         <strong className="text-[21px] tracking-[-.7px] max-[620px]:text-base">
-          <span className="mr-1.5 inline-block size-[9px] rounded-full bg-ok" />
+          <span
+            className={'mr-1.5 inline-block size-[9px] rounded-full ' + (wake === 'on' ? 'bg-ok' : 'bg-hot')}
+            title={wake === 'on' ? 'Écran maintenu allumé' : 'Mise en veille de l’écran non bloquée'}
+            data-wake={wake}
+          />
           ChefSync
         </strong>
         <small id="meta" className="text-[13px] font-semibold text-muted max-[690px]:order-5 max-[690px]:w-full">
@@ -190,6 +196,9 @@ export function App() {
         )}
       </footer>
       <aside className="my-2 text-[13px] text-muted">
+        {wake === 'on'
+          ? 'Écran maintenu allumé tant que ChefSync est affichée. '
+          : 'Mise en veille non bloquée sur cet appareil : régler le verrouillage automatique sur « Jamais » pendant le service. '}
         Les rappels sont visibles sur cet écran ouvert. Pas d’alarme en arrière-plan. Données enregistrées sur cet appareil.
       </aside>
 

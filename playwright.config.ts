@@ -18,6 +18,8 @@ export default defineConfig({
     launchOptions: { executablePath },
     locale: 'fr-FR',
     timezoneId: 'Europe/Paris',
+    // Maintien de l'écran allumé, accordé comme sur un téléphone (refusé par défaut sans écran).
+    permissions: ['screen-wake-lock'],
   },
   webServer: {
     command: `npx vite preview --port ${PORT} --strictPort`,
