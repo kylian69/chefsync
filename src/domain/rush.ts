@@ -111,10 +111,21 @@ export function rush(now = Date.now()): ServiceState {
       mods: r.mods ?? [],
     }
     if (r.extra) o.extra = r.extra
-    if (typeof r.q === 'number') o.start = now - r.q * MIN
+    // Réclamé quelques minutes après la saisie ; entrées parties 2 min avant la mise au four.
+    if (r.call) o.claimedAt = now - Math.max(0, r.age - 6) * MIN
+    if (typeof r.q === 'number') {
+      o.start = now - r.q * MIN
+      o.entreesAt = o.start - 2 * MIN
+    } else if (r.q === 'fire') o.entreesAt = now - 1 * MIN
     return o
   })
-  const sent = SENT.map(([t, c, p, ago]): SentOrder => ({ ...base(t, c, p, now - (ago + 20) * MIN), call: true, alert: true, sentAt: now - ago * MIN }))
+  const sent = SENT.map(([t, c, p, ago]): SentOrder => ({
+    ...base(t, c, p, now - (ago + 20) * MIN),
+    call: true,
+    alert: true,
+    claimedAt: now - (ago + 4) * MIN,
+    sentAt: now - ago * MIN,
+  }))
   // Stocks : de quoi couvrir les bons en cours, avec quelques garnitures déjà justes ou en manque.
   const margin = [6, 4, 3, 5, 2, -2, 3, 0, -3]
   const need = gaps(Array(9).fill(0), orders).map((g) => -g)

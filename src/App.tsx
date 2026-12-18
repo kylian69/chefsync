@@ -28,6 +28,7 @@ export function App() {
   const [now, setNow] = useState(() => Date.now())
   const [updateReady, setUpdateReady] = useState(false)
   const askedStock = useRef(false)
+  const kbd = useRef<HTMLInputElement>(null)
   const wake = useWakeLock()
 
   useEffect(() => {
@@ -74,7 +75,10 @@ export function App() {
     setEditKey((k) => k + 1)
     setPanel('order')
   }
-  const newOrder = () =>
+  // iOS n'ouvre le clavier que pendant l'appui : on donne le focus à un champ relais tout de
+  // suite, puis la fenêtre le passe au numéro de table, clavier déjà ouvert.
+  const newOrder = () => {
+    kbd.current?.focus()
     openOrder({
       uid: uid(),
       id: '',
@@ -90,6 +94,7 @@ export function App() {
       alert: false,
       createdAt: Date.now(),
     })
+  }
 
   const act: CardActions = {
     edit: (o) => openOrder(structuredClone(o), o),
@@ -97,9 +102,9 @@ export function App() {
       setCustom({ uid: o.uid, rowIndex })
       setCustomKey((k) => k + 1)
     },
-    entrees: (o) => dispatch({ type: 'entrees', uid: o.uid }),
+    entrees: (o) => dispatch({ type: 'entrees', uid: o.uid, now: Date.now() }),
     oven: (o) => dispatch({ type: 'oven', uid: o.uid, now: Date.now() }),
-    claim: (o) => dispatch({ type: 'claim', uid: o.uid }),
+    claim: (o) => dispatch({ type: 'claim', uid: o.uid, now: Date.now() }),
     send: (o) => dispatch({ type: 'send', uid: o.uid, now: Date.now() }),
   }
 
@@ -133,23 +138,31 @@ export function App() {
     custom && (custom.uid === null ? editing?.draft : state.orders.find((o) => o.uid === custom.uid))
 
   const covers = sum(state.orders.map((o) => o.covers))
-  const meta =
-    (state.demo ? 'DÉMO · ' : '') +
-    state.orders.length +
-    ' tables · ' +
-    covers +
-    ' couverts · ' +
-    sum(t.all) +
-    ' plats · ' +
-    sum(t.called) +
-    ' réclamés'
+  // Sur petit écran, l'essentiel seulement (tables, couverts) pour tenir sur une ligne.
+  const meta = (
+    <>
+      {state.demo ? 'DÉMO · ' : ''}
+      {state.orders.length} tables · {covers} couverts
+      <span className="max-[559px]:hidden">
+        {' · '}
+        {sum(t.all)} plats · {sum(t.called)} réclamés
+      </span>
+    </>
+  )
 
   return (
-    <div className="mx-auto max-w-[1180px] [padding-top:env(safe-area-inset-top)] [padding-right:max(clamp(10px,2vw,26px),env(safe-area-inset-right))] [padding-bottom:calc(84px+env(safe-area-inset-bottom))] [padding-left:max(clamp(10px,2vw,26px),env(safe-area-inset-left))]">
+    <div className="mx-auto max-w-[1180px] [padding-top:env(safe-area-inset-top)] [padding-right:max(clamp(10px,2vw,26px),env(safe-area-inset-right))] [padding-bottom:calc(84px+env(safe-area-inset-bottom))] [@media(max-height:500px)]:[padding-bottom:calc(64px+env(safe-area-inset-bottom))] [padding-left:max(clamp(10px,2vw,26px),env(safe-area-inset-left))]">
+      <input
+        ref={kbd}
+        aria-hidden
+        tabIndex={-1}
+        inputMode="numeric"
+        className="pointer-events-none fixed top-0 left-0 h-px w-px text-base opacity-0"
+      />
       {/* Bande opaque sous la barre d'état d'iOS (heure, réseau) : rien ne défile dessous. */}
       <div aria-hidden className="fixed inset-x-0 top-0 z-[3] h-[env(safe-area-inset-top)] bg-bg" />
-      <header className="sticky top-[env(safe-area-inset-top)] z-[2] flex flex-wrap items-center gap-[7px] bg-bg pt-2 pb-3 max-[690px]:gap-[5px]">
-        <strong className="text-[21px] tracking-[-.7px] max-[620px]:text-base">
+      <header className="sticky [@media(max-height:500px)]:static top-[env(safe-area-inset-top)] z-[2] flex flex-wrap items-center gap-x-[7px] gap-y-1.5 bg-bg pt-1.5 pb-2 max-[690px]:gap-x-[5px]">
+        <strong className="text-lg leading-tight tracking-[-.5px] max-[620px]:text-base">
           <span
             className={'mr-1.5 inline-block size-[9px] rounded-full ' + (wake === 'on' ? 'bg-ok' : 'bg-hot')}
             title={wake === 'on' ? 'Écran maintenu allumé' : 'Mise en veille de l’écran non bloquée'}
@@ -160,6 +173,14 @@ export function App() {
         <small id="meta" className="text-[13px] font-semibold text-muted">
           {meta}
         </small>
+        {state.demo && (
+          <span className="ml-auto rounded-md bg-[#743324] px-2 py-0.5 text-[12px] font-bold text-[#ffe8d9]" role="status" title="Touchez « Nouveau service » avant le vrai service">
+            Mode démo<span className="max-[559px]:hidden"> · bons fictifs</span>
+          </span>
+        )}
+        <div className="basis-full">
+          <Tiles state={state} t={t} />
+        </div>
       </header>
 
       {/* Actions principales en bas, sous le pouce, hors de la barre d'état (portrait et paysage). */}
@@ -179,20 +200,16 @@ export function App() {
           </p>
         )}
         <div className="mx-auto flex max-w-[1180px] gap-2">
-          <button type="button" className="btn min-h-14 px-5" onClick={() => setPanel('stock')}>
+          <button type="button" className="btn min-h-14 px-4 [@media(max-height:500px)]:min-h-11" onClick={() => setPanel('stock')}>
             Stocks
           </button>
-          <button type="button" className="btn btn-on min-h-14 flex-1 text-lg" onClick={newOrder}>
+          <LastSent state={state} onHistory={() => setPanel('history')} />
+          <button type="button" className="btn btn-on min-h-14 flex-1 text-lg whitespace-nowrap [@media(max-height:500px)]:min-h-11" onClick={newOrder}>
             ＋ Nouveau bon
           </button>
         </div>
       </nav>
 
-      {state.demo && (
-        <p className="warn my-2" role="status">
-          Mode démo · bons fictifs. Touchez « Nouveau service » avant le vrai service.
-        </p>
-      )}
       {!state.demo && !state.stockReady && (
         <p className="my-2 flex flex-wrap items-center gap-2 rounded-[9px] border border-accent p-2.5 text-accent" role="status">
           Stocks non saisis pour ce service.
@@ -211,8 +228,6 @@ export function App() {
       )}
 
       <main>
-        <Tiles state={state} t={t} />
-        <LastSent state={state} onHistory={() => setPanel('history')} />
         <Lanes orders={state.orders} now={now} act={act} />
         <Tables state={state} t={t} />
       </main>
@@ -250,7 +265,17 @@ export function App() {
         Les rappels sont visibles sur cet écran ouvert. Pas d’alarme en arrière-plan. Données enregistrées sur cet appareil.
       </aside>
 
-      <Dialog open={panel === 'order' && !!editing} onClose={close} label="Bon">
+      <Dialog
+        open={panel === 'order' && !!editing}
+        onClose={close}
+        onBackdrop={() => {
+          // Appui à côté : on ne perd pas sans le dire un bon déjà commencé.
+          const d = editing?.draft
+          const started = d && !editing.original && (sum(d.q) > 0 || d.note.trim())
+          if (!started || window.confirm('Abandonner ce bon ?')) close()
+        }}
+        label="Bon"
+      >
         {editing && (
           <OrderDialog
             key={editKey}

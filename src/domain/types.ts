@@ -33,6 +33,10 @@ export interface Order {
   /** Mise au four des quenelles (horodatage ms). */
   start?: number
   createdAt: number
+  /** Réclamé par le serveur, ou saisi en direct (horodatage ms). */
+  claimedAt?: number
+  /** Départ des entrées signalé (quenelles à enfourner, horodatage ms). */
+  entreesAt?: number
 }
 
 export interface SentOrder extends Order {

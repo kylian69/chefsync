@@ -1,7 +1,7 @@
-import { DISHES, QUENELLE, SIDES, TILE_SIDES } from '../domain/catalog'
+import { DISHES, QUENELLE, SIDES, TILE_SHORT, TILE_SIDES } from '../domain/catalog'
 import { ovenText, signed, tone, type Totals } from '../domain/calc'
 import type { Order, ServiceState } from '../domain/types'
-import { cx, Lines, Receipt, tap } from './common'
+import { cx, hm, Lines, tap } from './common'
 
 export interface CardActions {
   edit: (o: Order) => void
@@ -12,26 +12,22 @@ export interface CardActions {
   send: (o: Order) => void
 }
 
+/** Écarts des 6 garnitures principales : bande compacte, toujours visible en haut. */
 export function Tiles({ state, t }: { state: ServiceState; t: Totals }) {
   return (
-    <div className="mb-3 grid grid-cols-6 gap-[7px] max-[870px]:grid-cols-3">
-      {TILE_SIDES.map((i) => {
+    <div className="grid grid-cols-6 gap-1 max-[420px]:gap-[3px]">
+      {TILE_SIDES.map((i, k) => {
         const s = state.stock[i]
         const v = t.total[i]
         return (
-          <section key={i} className="panel p-2.5 max-[870px]:p-[7px]" data-tile={i}>
-            <b className="text-sm max-[870px]:text-[13px]">{SIDES[i]}</b>
-            <strong
-              className={cx(
-                'block text-[26px] tracking-[-1px] max-[870px]:text-[21px]',
-                'tone-' + tone(s - v),
-              )}
-            >
-              {signed(s - v)}
-            </strong>
-            <small className="block text-xs text-muted max-[500px]:text-[11px]">
-              Stock {s} · Dus {v}
-            </small>
+          <section
+            key={i}
+            className="min-w-0 rounded-lg border border-line bg-panel px-1.5 py-1 text-center"
+            data-tile={i}
+            title={SIDES[i] + ' · stock ' + s + ' · dus ' + v}
+          >
+            <span className="block truncate text-[11px] leading-tight text-muted">{TILE_SHORT[k]}</span>
+            <strong className={cx('block text-lg leading-tight max-[420px]:text-[15px]', 'tone-' + tone(s - v))}>{signed(s - v)}</strong>
           </section>
         )
       })}
@@ -39,85 +35,96 @@ export function Tiles({ state, t }: { state: ServiceState; t: Totals }) {
   )
 }
 
+/** Dernier bon envoyé, dans la barre du bas : un appui ouvre l'historique. */
 export function LastSent({ state, onHistory }: { state: ServiceState; onHistory: () => void }) {
   const o = state.sent[0]
   return (
-    <div className="my-2.5 rounded-xl border border-[#3c5559] bg-[#162024] px-3 py-2" id="last">
-      <div className="flex flex-wrap items-center gap-[7px]">
-        <b className="text-[13px] tracking-[1px] text-[#a6c1c6] uppercase">Dernier envoi</b>
-        <button type="button" className="btn ml-auto" onClick={onHistory}>
-          Historique · {state.sent.length}
-        </button>
-      </div>
-      {o ? <Receipt o={o} /> : <small className="text-[13px] text-muted">Aucun bon envoyé pour ce service</small>}
-    </div>
+    <button type="button" id="last" className="btn min-h-14 [@media(max-height:500px)]:min-h-11 max-w-[42%] min-w-0 px-2.5 py-1 text-left leading-tight" onClick={onHistory}>
+      <span className="block text-[11px] font-semibold text-muted uppercase">Historique · {state.sent.length}</span>
+      <span className="block truncate text-[15px]">{o ? o.id + ' · ' + hm(o.sentAt) : 'Aucun bon envoyé'}</span>
+    </button>
   )
 }
 
 function Oven({ o, now, act }: { o: Order; now: number; act: CardActions }) {
   const n = o.q[QUENELLE]
   if (!n) return null
-  let body
+  const box = 'mt-1.5 flex items-center gap-2 rounded-[9px] bg-deep px-2 py-1 text-sm text-[#d4e6e9] @max-[330px]:flex-wrap'
+  const button = 'btn btn-on min-h-10 shrink-0 px-3 py-1 @max-[330px]:w-full'
   if (o.start !== undefined) {
     const { text, done } = ovenText(o.start, now)
-    body = (
-      <p className={cx('m-0', done ? 'text-ok' : 'text-hot')} role="timer">
-        {text}
-      </p>
-    )
-  } else if (o.alert) {
-    body = (
-      <>
-        <p className="warn m-0">Enfourner maintenant · {n} quenelle(s)</p>
-        <button type="button" className="btn btn-on mt-[7px] max-[620px]:w-full" onClick={() => tap('o:' + o.uid, () => act.oven(o))}>
-          Mis au four
-        </button>
-      </>
-    )
-  } else {
-    body = (
-      <>
-        Quenelles · Surveiller les entrées
-        <br />
-        <button type="button" className="btn btn-on mt-[7px] max-[620px]:w-full" onClick={() => tap('o:' + o.uid, () => act.entrees(o))}>
-          Entrées envoyées
-        </button>
-      </>
+    return (
+      <div className={box}>
+        <p className={cx('m-0 min-h-8 flex-1 py-1.5 leading-tight', done ? 'text-ok' : 'text-hot')} role="timer">
+          {text}
+        </p>
+        <small className="text-[12px] text-muted">four {hm(o.start)}</small>
+      </div>
     )
   }
-  return <div className="my-2.5 rounded-[9px] bg-deep p-2.5 text-[#d4e6e9] max-[620px]:p-1.5 max-[620px]:text-sm">{body}</div>
+  if (o.alert)
+    return (
+      <div className={box}>
+        <p className="warn m-0 flex-1 px-2 py-1.5 leading-tight">
+          Enfourner maintenant · {n} quenelle(s)
+          {o.entreesAt !== undefined && <small className="block text-[12px] font-normal opacity-80">entrées {hm(o.entreesAt)}</small>}
+        </p>
+        <button type="button" className={button} onClick={() => tap('o:' + o.uid, () => act.oven(o))}>
+          Mis au four
+        </button>
+      </div>
+    )
+  return (
+    <div className={box}>
+      <span className="flex-1 leading-tight">Quenelles · Surveiller les entrées</span>
+      <button type="button" className={button} onClick={() => tap('o:' + o.uid, () => act.entrees(o))}>
+        Entrées envoyées
+      </button>
+    </div>
+  )
 }
 
+/** Minutes écoulées, pour « réclamé depuis ». */
+const since = (t: number, now: number) => Math.max(0, Math.floor((now - t) / 60000))
+
 export function OrderCard({ o, now, act }: { o: Order; now: number; act: CardActions }) {
+  const waited = o.call && o.claimedAt !== undefined ? since(o.claimedAt, now) : null
   return (
     <article
-      className={cx(
-        'mb-2 rounded-[11px] border border-line bg-panel p-3.5 max-[620px]:p-2',
-        o.call && 'border-l-4 border-l-hot',
-      )}
+      className={cx('@container mb-1.5 rounded-[11px] border border-line bg-panel px-2.5 py-2 max-[620px]:px-2', o.call && 'border-l-4 border-l-hot')}
       data-order={o.id}
     >
-      <div className="flex flex-wrap items-center gap-[7px]">
-        <strong className="text-[25px] max-[620px]:text-xl">{o.id}</strong>
+      <div className="flex flex-wrap items-center gap-x-[7px] gap-y-0.5">
+        <strong className="text-[22px] leading-tight @max-[330px]:text-xl">{o.id}</strong>
         {o.vip && <span className="vip">★ VIP</span>}
-        <small className="ml-auto text-[13px] font-semibold text-muted">{o.covers} couv.</small>
+        {waited !== null && (
+          <span
+            className={cx('rounded-md px-1.5 py-0.5 text-[12px] font-bold', waited >= 10 ? 'bg-[#743324] text-[#ffe8d9]' : 'bg-[#3a2a24] text-claimed')}
+            title={'Réclamé à ' + hm(o.claimedAt!)}
+          >
+            récl. {hm(o.claimedAt!)} · {waited} min
+          </span>
+        )}
+        <small className="ml-auto text-[13px] font-semibold text-muted">
+          {o.covers} couv. · {hm(o.createdAt)}
+        </small>
       </div>
       <Lines order={o} mode="live" onRow={(r) => tap('o:' + o.uid, () => act.custom(o, r), 0)} />
-      {o.note && <div className="memo">{o.note}</div>}
+      {o.note && <div className="memo py-1 text-sm">{o.note}</div>}
       <Oven o={o} now={now} act={act} />
-      <div className="mt-2 flex items-center justify-between gap-[5px] max-[620px]:flex-wrap">
-        <button type="button" className="btn btn-mini max-[620px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.edit(o), 0)}>
+      <div className="mt-1.5 flex items-center justify-between gap-[5px] @max-[330px]:flex-wrap">
+        <button type="button" className="btn btn-mini @max-[330px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.edit(o), 0)}>
           Modifier
         </button>
-        <button type="button" className="btn btn-mini whitespace-nowrap max-[620px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.custom(o, null), 0)}>
+        <button type="button" className="btn btn-mini whitespace-nowrap @max-[330px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.custom(o, null), 0)}>
           ＋ Suppl.
         </button>
         {o.call ? (
-          <button type="button" className="btn btn-green min-w-[45%] max-[620px]:min-w-0 max-[620px]:basis-full max-[620px]:min-h-12" onClick={() => tap('o:' + o.uid, () => act.send(o))}>
+          <button type="button" className="btn btn-green min-w-[45%] @max-[330px]:min-h-11 @max-[330px]:min-w-0 @max-[330px]:basis-full" onClick={() => tap('o:' + o.uid, () => act.send(o))}>
             Envoyé
           </button>
         ) : (
-          <button type="button" className="btn min-w-[45%] max-[620px]:min-w-0 max-[620px]:basis-full max-[620px]:min-h-12" onClick={() => tap('o:' + o.uid, () => act.claim(o))}>
+          <button type="button" className="btn min-w-[45%] @max-[330px]:min-h-11 @max-[330px]:min-w-0 @max-[330px]:basis-full" onClick={() => tap('o:' + o.uid, () => act.claim(o))}>
             Réclamer
           </button>
         )}
@@ -129,17 +136,18 @@ export function OrderCard({ o, now, act }: { o: Order; now: number; act: CardAct
 export function Lanes({ orders, now, act }: { orders: Order[]; now: number; act: CardActions }) {
   const lanes = [orders.filter((o) => o.call), orders.filter((o) => !o.call)]
   return (
-    <div className="mt-1.5 mb-4 grid grid-cols-2 gap-4 max-[620px]:gap-[7px] max-[359px]:block">
+    // Écran étroit (téléphone fermé en portrait) : colonnes l'une sous l'autre, réclamés d'abord.
+    <div className="mt-1 mb-4 grid grid-cols-2 gap-3 max-[620px]:gap-[7px] max-[559px]:block">
       {lanes.map((g, k) => (
         <div key={k} className="min-w-0" data-lane={k ? 'attente' : 'reclames'}>
           <h2
             className={cx(
-              'mt-0 mb-2.5 border-b-2 border-current py-2 text-[17px] font-bold max-[620px]:text-[15px]',
+              'mt-0 mb-1.5 border-b-2 border-current py-1 text-base font-bold max-[620px]:text-[15px]',
               k ? 'text-waiting' : 'text-claimed',
             )}
           >
             {k ? 'En attente' : 'Réclamés'}
-            <span className="float-right rounded-md border border-line px-2 py-[3px] text-sm leading-tight">{g.length}</span>
+            <span className="float-right rounded-md border border-line px-2 py-px text-sm leading-tight">{g.length}</span>
           </h2>
           {g.length ? g.map((o) => <OrderCard key={o.uid} o={o} now={now} act={act} />) : <aside className="text-[13px] text-muted">Aucun bon</aside>}
         </div>

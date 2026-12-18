@@ -59,9 +59,9 @@ export function demo(now = Date.now()): ServiceState {
 export type Action =
   | { type: 'saveOrder'; order: Order }
   | { type: 'removeOrder'; uid: string }
-  | { type: 'entrees'; uid: string }
+  | { type: 'entrees'; uid: string; now?: number }
   | { type: 'oven'; uid: string; now: number }
-  | { type: 'claim'; uid: string }
+  | { type: 'claim'; uid: string; now?: number }
   | { type: 'send'; uid: string; now: number }
   | { type: 'customize'; uid: string; rowIndex: number | null; many: number; delta: Delta }
   | { type: 'setStock'; stock: number[] }
@@ -77,6 +77,10 @@ function patch(s: ServiceState, id: string, fn: (o: Order) => Order | null): Ser
   const orders = s.orders.slice()
   orders[k] = next
   return { ...s, orders }
+}
+
+function stamp(o: Order, key: 'claimedAt' | 'entreesAt', now: number | undefined): Order {
+  return now === undefined ? o : { ...o, [key]: now }
 }
 
 /**
@@ -97,11 +101,11 @@ export function reduce(s: ServiceState, a: Action): ServiceState | null {
       return { ...s, orders: s.orders.filter((o) => o.uid !== a.uid) }
     }
     case 'entrees':
-      return patch(s, a.uid, (o) => (o.alert || o.start !== undefined ? null : { ...o, alert: true }))
+      return patch(s, a.uid, (o) => (o.alert || o.start !== undefined ? null : stamp({ ...o, alert: true }, 'entreesAt', a.now)))
     case 'oven':
       return patch(s, a.uid, (o) => (o.start !== undefined || !o.q[QUENELLE] ? null : { ...o, start: a.now }))
     case 'claim':
-      return patch(s, a.uid, (o) => (o.call ? null : { ...o, call: true, alert: true }))
+      return patch(s, a.uid, (o) => (o.call ? null : stamp({ ...o, call: true, alert: true }, 'claimedAt', a.now)))
     case 'send': {
       // Atomique : retrait du bon, consommation du stock et ajout à l'historique dans le même état.
       const o = s.orders.find((x) => x.uid === a.uid)
@@ -138,6 +142,7 @@ export interface Prepared {
  */
 export function prepareCommit(draft: Order, original: Order | undefined, direct: boolean, now = Date.now()): Prepared {
   const order: Order = { ...structuredClone(draft), call: direct }
+  if (direct && order.claimedAt === undefined) order.claimedAt = now
   const qn = order.q[QUENELLE]
   let warning: string | undefined
   if (!qn) {

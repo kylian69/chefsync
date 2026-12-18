@@ -75,11 +75,12 @@
   .memo {
     @apply border-l-[3px] border-accent bg-[#ffcc6010] px-2.5 py-2 whitespace-pre-wrap text-[#ffe4b2] [overflow-wrap:anywhere];
   }
+  /* Bord gauche à la couleur du plat (style en ligne). */
   .line {
-    @apply min-h-[38px] max-w-full rounded-lg bg-[#263439] px-2.5 py-2 text-left font-semibold text-[#f6faf8] [overflow-wrap:anywhere] max-[520px]:px-1.5 max-[520px]:py-1.5 max-[520px]:text-[13px];
+    @apply min-h-[38px] max-w-full rounded-lg border-l-[5px] border-l-transparent bg-[#263439] px-2 py-1.5 text-left font-semibold text-[#f6faf8] [overflow-wrap:anywhere] max-[520px]:px-1.5 max-[520px]:py-1.5 max-[520px]:text-[13px];
   }
   .line-changed {
-    @apply border border-[#e5ba69] bg-[#443622] text-[#ffe1a3];
+    @apply border-y border-r border-[#e5ba69] bg-[#443622] text-[#ffe1a3];
   }
   .line-more {
     @apply border border-dashed border-[#659e8b] bg-transparent text-[#a7e8d1];

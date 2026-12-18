@@ -16,6 +16,27 @@ export const DISHES = [
   'Truffée BC',
 ] as const
 
+/**
+ * Couleur de repère de chaque plat (bord des lignes de bon et des boutons de saisie).
+ * Filet de bœuf : couleurs de cuisson (bleu violacé, rouge, rosé, brun).
+ */
+export const DISH_COLORS = [
+  '#ff8a65', // Quenelle : orangé (Nantua)
+  '#d9c7a7', // TDV : beige
+  '#5aa9ff', // Duo de poisson : bleu
+  '#6fd37a', // Grenouilles : vert
+  '#f0a830', // Travers : miel
+  '#f5e05c', // Volaille : jaune
+  '#3fd6c8', // Bar : turquoise
+  '#8b6cf0', // Truffée B : bleu
+  '#e5484d', // Truffée S : saignant
+  '#f490b8', // Truffée AP : à point
+  '#a0704f', // Truffée BC : bien cuit
+] as const
+
+/** Libellés courts des garnitures dans la barre des écarts. */
+export const TILE_SHORT = ['Gratins', 'Riz blanc', 'Riz quen.', 'Lég. TDV', 'Gribiche', 'Citron'] as const
+
 export const QUENELLE = 0
 export const FIRST_TRUFFEE = 7
 export const COOKINGS = ['Bleu', 'Saignant', 'À point', 'Bien cuit'] as const

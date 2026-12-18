@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { COOKINGS, DISHES, FIRST_TRUFFEE, ZONES } from '../domain/catalog'
+import { COOKINGS, DISH_COLORS, DISHES, FIRST_TRUFFEE, ZONES } from '../domain/catalog'
 import { removePortion, sum, tableId } from '../domain/calc'
 import type { Order, Zone } from '../domain/types'
 import { cx, Lines } from './common'
@@ -51,6 +51,13 @@ export function OrderDialog({
     </div>
   )
 
+  /** Boutons −1 / +2 : plus rapide que le clavier ; jamais moins d'un couvert. */
+  function bump(by: number) {
+    const c = /^\d+$/.test(covers.trim()) ? +covers.trim() : 0
+    setCovers(String(Math.max(1, c + by)))
+    setMsg('')
+  }
+
   function next() {
     const n = num.trim()
     const c = covers.trim()
@@ -81,7 +88,7 @@ export function OrderDialog({
               enterKeyHint="next"
               placeholder="N°"
               maxLength={5}
-              autoFocus
+              data-autofocus={original ? undefined : true}
               value={num}
               onChange={(e) => setNum(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && document.getElementById('covers')?.focus()}
@@ -111,18 +118,26 @@ export function OrderDialog({
           <label htmlFor="covers" className="mb-1.5 block text-sm font-semibold text-[#c4d2d6]">
             Nombre de couverts
           </label>
-          <input
-            id="covers"
-            className="field w-full text-xl"
-            inputMode="numeric"
-            autoComplete="off"
-            enterKeyHint="go"
-            placeholder="Couverts"
-            maxLength={4}
-            value={covers}
-            onChange={(e) => setCovers(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && next()}
-          />
+          <div className="flex gap-2">
+            <button type="button" className="btn min-h-12 w-16 text-lg" aria-label="1 couvert de moins" onClick={() => bump(-1)}>
+              −1
+            </button>
+            <input
+              id="covers"
+              className="field w-full min-w-0 flex-1 text-center text-xl"
+              inputMode="numeric"
+              autoComplete="off"
+              enterKeyHint="go"
+              placeholder="Couverts"
+              maxLength={4}
+              value={covers}
+              onChange={(e) => setCovers(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && next()}
+            />
+            <button type="button" className="btn btn-on min-h-12 w-16 text-lg" aria-label="2 couverts de plus" onClick={() => bump(2)}>
+              +2
+            </button>
+          </div>
         </fieldset>
         <div role="alert" className="my-2 text-sm font-semibold text-[#ffba97]">
           {msg}
@@ -197,16 +212,11 @@ export function OrderDialog({
         {count === cov ? ' ✓' : count > cov ? ' · +' + (count - cov) + ' au-delà des couverts' : ''}
       </div>
       <div className="text-sm text-[#bed3d9]">
-        {minus ? (
-          'Touche le plat à retirer une fois.'
-        ) : count ? (
-          <>
-            <small>Touche une ligne pour adapter la garniture.</small>
-            <Lines order={draft} mode="draft" onRow={onCustom} />
-          </>
-        ) : (
-          'Un appui par portion.'
-        )}
+        {/* Même contenu en mode « Corriger » : seule la consigne change, rien ne bouge. */}
+        <small className={cx(minus && 'font-bold text-[#ffcd83]')}>
+          {minus ? 'Touche le plat à retirer une fois.' : count ? 'Touche une ligne pour adapter la garniture.' : 'Un appui par portion.'}
+        </small>
+        {count > 0 && <Lines order={draft} mode="draft" onRow={minus ? undefined : onCustom} />}
       </div>
       <details className="mt-2.5" open={!!draft.note}>
         <summary className="cursor-pointer py-[9px]">Note spéciale</summary>
@@ -249,9 +259,10 @@ function DishButton({ i, qty, onAdd }: { i: number; qty: number; onAdd: (i: numb
       type="button"
       data-dish={i}
       className={cx(
-        'btn min-h-16 px-0.5 py-2 text-[15px] max-[620px]:text-xs [@media(max-height:500px)]:min-h-11 [@media(max-height:500px)]:py-1',
+        'btn min-h-16 border-t-[5px] px-0.5 py-2 text-[15px] max-[620px]:text-xs [@media(max-height:500px)]:min-h-11 [@media(max-height:500px)]:py-1',
         qty ? 'border-[#6bc9a3] bg-[#1a3b32] text-[#adf1d8]' : 'bg-[#233337]',
       )}
+      style={{ borderTopColor: DISH_COLORS[i] }}
       onClick={() => onAdd(i)}
     >
       {truffee ? DISHES[i].slice(8) : DISHES[i]}
