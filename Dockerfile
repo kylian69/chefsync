@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npx tsc -b && npx vite build
+RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

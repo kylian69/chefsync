@@ -227,5 +227,8 @@ test('recette 5 : 180 couverts puis réouverture hors ligne après fermeture com
   acceptDialogs(again)
   await card(again, 'V1').getByRole('button', { name: 'Réclamer' }).click()
   await expect(again.locator('#meta')).toHaveText(/48 réclamés/)
+  // Repli : la maquette V4 reste disponible hors ligne, à part.
+  await again.goto('/v4/')
+  await expect(again.locator('strong').first()).toHaveText('Poste chaud')
   await context.setOffline(false)
 })

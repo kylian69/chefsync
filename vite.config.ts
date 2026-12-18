@@ -35,6 +35,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         navigateFallback: '/index.html',
+        // /v4/ : maquette de repli, servie telle quelle (jamais remplacée par ChefSync).
+        navigateFallbackDenylist: [/^\/v4\//],
         cleanupOutdatedCaches: true,
       },
     }),
