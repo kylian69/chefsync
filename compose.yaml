@@ -1,0 +1,32 @@
+# ChefSync — démarrage : TAG=$(git rev-parse --short HEAD) docker compose up -d --build
+# Retour arrière : TAG=<ancien tag> docker compose up -d --no-build (voir docs/EXPLOITATION.md)
+services:
+  chefsync:
+    image: chefsync:${TAG:-latest}
+    build: .
+    container_name: chefsync
+    restart: unless-stopped
+    ports:
+      - "${CHEFSYNC_BIND:-127.0.0.1}:${CHEFSYNC_PORT:-8086}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  # Accès public https://chefsync.lumero.fr, protégé par Cloudflare Access.
+  # Le jeton du tunnel reste hors du dépôt (CHEFSYNC_TUNNEL_ENV, droits 600).
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.1
+    container_name: chefsync-tunnel
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file:
+      - ${CHEFSYNC_TUNNEL_ENV:-/home/homelab/.config/chefsync/cloudflared.env}
+    depends_on:
+      chefsync:
+        condition: service_healthy
+    read_only: true
+    security_opt:
+      - no-new-privileges:true

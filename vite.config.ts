@@ -12,6 +12,8 @@ export default defineConfig({
       // Jamais de rechargement automatique : la mise à jour attend un appui volontaire.
       registerType: 'prompt',
       injectRegister: false,
+      // Cloudflare Access : le manifeste doit être demandé avec le cookie de session.
+      useCredentials: true,
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
         name: 'ChefSync',
