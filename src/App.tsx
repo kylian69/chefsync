@@ -19,7 +19,7 @@ interface CustomTarget {
 }
 
 export function App() {
-  const { state, canUndo, saveError, dispatch, undo } = useService()
+  const { state, canUndo, saveError, loadError, stale, lost, dispatch, undo, retry, reload, retrySave } = useService()
   const [panel, setPanel] = useState<Panel>(null)
   const [editing, setEditing] = useState<OrderEditing | null>(null)
   const [editKey, setEditKey] = useState(0)
@@ -43,6 +43,24 @@ export function App() {
     if (!state.demo && !state.stockReady && !state.orders.length) setPanel('stock')
   }, [state])
 
+  if (loadError)
+    return (
+      <div className="mx-auto max-w-[640px] p-6 [padding-top:calc(24px+env(safe-area-inset-top))]" role="alert">
+        <h1 className="mb-2 text-xl font-bold text-hot">Lecture des données impossible</h1>
+        <p className="mb-4">
+          ChefSync n’a pas pu lire le service enregistré sur cet appareil. Rien n’a été effacé ni modifié. Garder les bons papier.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-on min-h-14 px-6 text-lg" onClick={() => void retry()}>
+            Réessayer
+          </button>
+          <a className="btn min-h-14 px-5" href="/v4/">
+            Ouvrir la maquette V4 de secours
+          </a>
+        </div>
+        <p className="mt-4 text-[13px] text-muted">Si l’erreur persiste : fermer complètement l’application et la rouvrir.</p>
+      </div>
+    )
   if (!state) return <p className="p-6 text-muted">Chargement…</p>
 
   const t = totals(state.orders)
@@ -147,6 +165,17 @@ export function App() {
         aria-label="Actions"
         className="fixed inset-x-0 bottom-0 z-[3] border-t border-line bg-bg/95 pt-2 backdrop-blur [padding-right:max(12px,env(safe-area-inset-right))] [padding-bottom:max(10px,env(safe-area-inset-bottom))] [padding-left:max(12px,env(safe-area-inset-left))]"
       >
+        {/* Toujours visible : une fenêtre bloquée doit le dire là où l'on touche. */}
+        {stale && (
+          <p className="mx-auto mb-2 flex max-w-[1180px] flex-wrap items-center gap-2 rounded-[9px] border border-hot bg-bg p-2.5 font-semibold text-hot" role="alert" data-stale>
+            {lost
+              ? 'ChefSync a été modifié dans une autre fenêtre : les dernières actions faites ici n’ont pas été enregistrées. Rechargez puis vérifiez les bons.'
+              : 'ChefSync a été modifié dans une autre fenêtre. Cette fenêtre est bloquée pour ne rien écraser.'}
+            <button type="button" className="btn btn-on" onClick={() => void reload()}>
+              Recharger le service
+            </button>
+          </p>
+        )}
         <div className="mx-auto flex max-w-[1180px] gap-2">
           <button type="button" className="btn min-h-14 px-5" onClick={() => setPanel('stock')}>
             Stocks
@@ -171,8 +200,11 @@ export function App() {
         </p>
       )}
       {saveError && (
-        <p className="my-2 font-semibold text-hot" role="alert">
+        <p className="my-2 flex flex-wrap items-center gap-2 font-semibold text-hot" role="alert">
           {saveError}
+          <button type="button" className="btn" onClick={() => void retrySave()}>
+            Réessayer l’enregistrement
+          </button>
         </p>
       )}
 

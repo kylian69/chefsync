@@ -15,6 +15,15 @@ interface Meta {
   demo: boolean
   stockReady: boolean
   savedAt: number
+  /** Révision du service enregistré : +1 à chaque écriture. */
+  rev?: number
+}
+
+/** Le service a été modifié ailleurs (autre fenêtre) depuis la lecture de cette copie. */
+export class StaleError extends Error {
+  constructor() {
+    super('Service modifié dans une autre fenêtre')
+  }
 }
 
 interface Schema extends DBSchema {
@@ -27,18 +36,24 @@ interface Schema extends DBSchema {
 export interface Saved {
   state: ServiceState
   undo: string[]
+  rev: number
 }
 
 let dbPromise: Promise<IDBPDatabase<Schema>> | null = null
 
 function db(): Promise<IDBPDatabase<Schema>> {
-  dbPromise ??= openDB<Schema>(DB_NAME, VERSION, {
+  if (dbPromise) return dbPromise
+  dbPromise = openDB<Schema>(DB_NAME, VERSION, {
     upgrade(d) {
       d.createObjectStore('orders', { keyPath: 'uid' })
       d.createObjectStore('sent', { keyPath: 'uid' })
       d.createObjectStore('stock')
       d.createObjectStore('meta')
     },
+  })
+  // Une ouverture ratée n'est pas gardée : « Réessayer » rouvre vraiment la base.
+  dbPromise.catch(() => {
+    dbPromise = null
   })
   return dbPromise
 }
@@ -67,15 +82,29 @@ export async function load(): Promise<Saved | null> {
       stock: stock ?? Array(9).fill(0),
     },
     undo: undo ?? [],
+    rev: meta.rev ?? 0,
   }
 }
 
-export async function save(state: ServiceState, undo: string[]): Promise<void> {
+/**
+ * Remplace le service enregistré, seulement s'il est encore à la révision `base` lue par
+ * cette fenêtre : sinon rien n'est écrit et StaleError est levée. La vérification et
+ * l'écriture se font dans la même transaction. Rend la nouvelle révision.
+ */
+export async function save(state: ServiceState, undo: string[], base: number): Promise<number> {
   const d = await db()
   const tx = d.transaction(['orders', 'sent', 'stock', 'meta'], 'readwrite')
+  const done = tx.done.catch(() => undefined)
+  const current = (await tx.objectStore('meta').get('service')) as Meta | undefined
+  if ((current?.rev ?? 0) !== base) {
+    tx.abort()
+    await done
+    throw new StaleError()
+  }
   const orders = tx.objectStore('orders')
   const sent = tx.objectStore('sent')
   const meta: Meta = {
+    rev: base + 1,
     serviceId: state.serviceId,
     startedAt: state.startedAt,
     demo: state.demo,
@@ -92,6 +121,7 @@ export async function save(state: ServiceState, undo: string[]): Promise<void> {
     tx.objectStore('meta').put(undo.slice(-SAVED_UNDO), 'undo'),
     tx.done,
   ])
+  return base + 1
 }
 
 /** Pour les tests : referme et oublie la connexion. */

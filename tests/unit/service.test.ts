@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { zeros } from '../../src/domain/calc'
 import { blank, demo, prepareCommit, reduce, removeMessage } from '../../src/domain/service'
 import type { Order, ServiceState } from '../../src/domain/types'
-import { closeForTests, DB_NAME, load, save } from '../../src/store/db'
+import { closeForTests, DB_NAME, load, save, StaleError } from '../../src/store/db'
 
 const order = (patch: Partial<Order> = {}): Order => ({
   uid: 'a',
@@ -114,13 +114,17 @@ describe('IndexedDB', () => {
       { type: 'oven', uid: 'z', now: 1234 },
       { type: 'send', uid: 'a', now: 99 },
     )
-    await save(s, ['x'])
+    expect(await save(s, ['x'], 0)).toBe(1)
     await closeForTests()
     const back = await load()
     expect(back?.state).toEqual(s)
     expect(back?.undo).toEqual(['x'])
+    expect(back?.rev).toBe(1)
     s = run(s, { type: 'newService', now: 2 })
-    await save(s, [])
+    // Copie périmée (révision 0) : refusée, rien n'est écrit.
+    await expect(save(s, [], 0)).rejects.toBeInstanceOf(StaleError)
+    expect((await load())?.state).toEqual(back?.state)
+    await save(s, [], 1)
     expect((await load())?.state).toEqual(s)
   })
 })

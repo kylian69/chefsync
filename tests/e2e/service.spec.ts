@@ -244,3 +244,33 @@ test.describe('écran allumé refusé par l’appareil', () => {
     await expect(page.getByText('régler le verrouillage automatique sur « Jamais »')).toBeVisible()
   })
 })
+
+test('deux fenêtres : une copie périmée ne peut pas écraser un envoi fait ailleurs', async ({ page, context }) => {
+  acceptDialogs(page)
+  await fresh(page)
+  await top(page).getByRole('button', { name: 'Fermer' }).click()
+  await page.getByRole('button', { name: 'Exemple' }).click()
+  await expect(page.locator('#meta')).toHaveText(/^DÉMO · 3 tables/)
+  await page.waitForTimeout(450)
+
+  const other = await context.newPage()
+  acceptDialogs(other)
+  await other.goto('/')
+  await expect(other.locator('#meta')).toHaveText(/^DÉMO · 3 tables/)
+
+  // A envoie « 3 int » : B est prévenu et bloqué avant de pouvoir agir.
+  await card(page, '3 int').getByRole('button', { name: 'Envoyé' }).click()
+  await expect(page.locator('#meta')).toHaveText(/^DÉMO · 2 tables/)
+  await expect(other.locator('[data-stale]')).toBeVisible()
+  await card(other, 'T4').getByRole('button', { name: 'Réclamer' }).click()
+  await expect(other.locator('#meta')).toHaveText(/^DÉMO · 3 tables/)
+
+  // Après rechargement, B voit l'envoi et peut reprendre ; A garde son envoi.
+  await other.locator('[data-stale]').getByRole('button', { name: 'Recharger le service' }).click()
+  await expect(other.locator('[data-stale]')).toHaveCount(0)
+  await expect(other.locator('#meta')).toHaveText(/^DÉMO · 2 tables/)
+  await other.close()
+  await page.reload()
+  await expect(page.locator('#meta')).toHaveText(/^DÉMO · 2 tables/)
+  await expect(page.getByRole('button', { name: /Historique · 1/ })).toBeVisible()
+})
