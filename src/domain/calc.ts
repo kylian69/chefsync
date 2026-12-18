@@ -200,6 +200,14 @@ export function clean(s: string): string {
     .trim()
 }
 
+/** Recherche sur le tableau : un nombre seul vise le numéro de table (« 2 » → 2 int, V2, T2 bis). */
+export function findOrder(o: Order, term: string): boolean {
+  const t = term.trim()
+  if (!t) return true
+  if (/^\d+$/.test(t)) return o.num === +t
+  return matches(o, t)
+}
+
 export function matches(o: Order, term: string): boolean {
   return clean(o.id + ' ' + summaryText(o) + ' ' + o.note + (o.vip ? ' VIP' : '')).includes(clean(term))
 }

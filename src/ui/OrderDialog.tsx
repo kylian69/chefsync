@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { COOKINGS, DISH_COLORS, DISHES, FIRST_TRUFFEE, ZONES } from '../domain/catalog'
 import { removePortion, sum, tableId } from '../domain/calc'
 import type { Order, Zone } from '../domain/types'
-import { cx, Lines } from './common'
+import { cx, hm, Lines } from './common'
 
 export interface Draft extends Omit<Order, 'zone' | 'num' | 'covers'> {
   zone: Zone | -1
@@ -25,6 +25,7 @@ export function OrderDialog({
   onCommit,
   onRemove,
   onCustom,
+  onOpen,
 }: {
   editing: OrderEditing
   setEditing: (e: OrderEditing) => void
@@ -33,12 +34,15 @@ export function OrderDialog({
   onCommit: (draft: Order, direct: boolean) => string | void
   onRemove: (o: Order) => void
   onCustom: (rowIndex: number | null) => void
+  /** Ouvre le bon déjà en cours pour cette table (doublon). */
+  onOpen: (o: Order) => void
 }) {
   const { draft, original, step } = editing
   const [num, setNum] = useState(String(draft.num))
   const [covers, setCovers] = useState(String(draft.covers))
   const [msg, setMsg] = useState('')
   const [minus, setMinus] = useState(false)
+  const [dup, setDup] = useState<Order | null>(null)
   const set = (patch: Partial<Draft>) => setEditing({ ...editing, draft: { ...draft, ...patch } })
 
   const top = (title: string) => (
@@ -65,7 +69,13 @@ export function OrderDialog({
     if (draft.zone < 0) return setMsg('Choisis une zone.')
     if (!/^\d{1,4}$/.test(c) || +c < 1) return setMsg('Indique le nombre de couverts.')
     const id = tableId(+n, draft.zone as Zone, draft.bis)
-    if (orders.some((o) => o.id === id && o.uid !== draft.uid)) return setMsg('Un bon existe déjà pour ' + id + '.')
+    // Une seule table par bon en cours : jamais deux bons pour la même table.
+    const other = orders.find((o) => o.id === id && o.uid !== draft.uid)
+    if (other) {
+      setDup(other)
+      return setMsg('Un bon est déjà en cours pour ' + id + ' (saisi à ' + hm(other.createdAt) + ', ' + other.covers + ' couv.).')
+    }
+    setDup(null)
     setMsg('')
     setMinus(false)
     setEditing({ ...editing, step: 2, draft: { ...draft, id, num: +n, covers: +c } })
@@ -90,7 +100,10 @@ export function OrderDialog({
               maxLength={5}
               data-autofocus={original ? undefined : true}
               value={num}
-              onChange={(e) => setNum(e.target.value)}
+              onChange={(e) => {
+                setNum(e.target.value)
+                setDup(null)
+              }}
               onKeyDown={(e) => e.key === 'Enter' && document.getElementById('covers')?.focus()}
             />
             <button type="button" className="btn min-h-12 flex-1" aria-pressed={draft.bis} onClick={() => set({ bis: !draft.bis })}>
@@ -107,7 +120,10 @@ export function OrderDialog({
                 type="button"
                 className="btn min-h-12 min-w-0 flex-1 max-[620px]:px-1.5"
                 aria-pressed={draft.zone === i}
-                onClick={() => set({ zone: i as Zone })}
+                onClick={() => {
+                  set({ zone: i as Zone })
+                  setDup(null)
+                }}
               >
                 {z}
               </button>
@@ -142,6 +158,26 @@ export function OrderDialog({
         <div role="alert" className="my-2 text-sm font-semibold text-[#ffba97]">
           {msg}
         </div>
+        {dup && (
+          <div className="my-2 flex flex-wrap gap-1.5" data-dup>
+            <button type="button" className="btn btn-on" onClick={() => onOpen(dup)}>
+              Ouvrir le bon {dup.id}
+            </button>
+            {!draft.bis && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  set({ bis: true })
+                  setDup(null)
+                  setMsg('')
+                }}
+              >
+                En faire un bis
+              </button>
+            )}
+          </div>
+        )}
         <footer className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
           {original && (
             <button type="button" className="btn text-hot" onClick={() => onRemove(original)}>

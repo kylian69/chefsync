@@ -27,10 +27,12 @@ const visibleClaimed = (page: Page) =>
 
 test('coup de feu : au moins 3 bons réclamés visibles, déplié portrait et paysage, fermé portrait', async ({ page }) => {
   await rush(page)
+  // Tailles utiles du téléphone de Kylian (barre d'état et barre d'accueil déduites), puis fermé.
   for (const [w, h] of [
+    [703, 907],
+    [940, 682],
     [820, 1000],
-    [1000, 780],
-    [390, 844],
+    [390, 760],
   ]) {
     await page.setViewportSize({ width: w, height: h })
     await page.waitForTimeout(100)
@@ -119,4 +121,55 @@ test('« − Corriger » ne déplace ni la grille des plats ni les boutons', asy
   await top(page).locator('[data-dish="3"]').click()
   expect((await grid.boundingBox())!.y).toBe(before!.y)
   await expect(top(page).locator('#tot')).toHaveText(/^3 \/ 2/)
+})
+
+test('après « En attente », aucun champ ne garde le focus (le clavier ne se rouvre pas)', async ({ page }) => {
+  await rush(page)
+  await page.getByRole('button', { name: '＋ Nouveau bon' }).click()
+  await page.keyboard.type('45')
+  await top(page).getByRole('button', { name: 'Véranda' }).click()
+  await top(page).getByRole('button', { name: '2 couverts de plus' }).click()
+  await top(page).getByRole('button', { name: 'Choisir les plats →' }).click()
+  await top(page).locator('[data-dish="2"]').click()
+  await top(page).locator('[data-dish="5"]').click()
+  await top(page).getByRole('button', { name: 'En attente', exact: true }).click()
+  await expect(page.locator('dialog[open]')).toHaveCount(0)
+  const focused = await page.evaluate(() => document.activeElement?.tagName)
+  expect(['BODY', 'BUTTON']).toContain(focused)
+})
+
+test('recherche : un numéro vise la table, un mot cherche plats et notes', async ({ page }) => {
+  await rush(page)
+  await page.getByRole('button', { name: 'Rechercher un bon' }).click()
+  await expect(page.locator('#find')).toBeFocused()
+  await page.keyboard.type('9')
+  await expect(page.locator('[data-order]')).toHaveCount(4) // 9 bis int, T9, V9, V9 bis
+  await expect(page.locator('[data-found]')).toContainText('pour « 9 »')
+  await page.locator('#find').fill('anniversaire')
+  await expect(page.locator('[data-order]')).toHaveCount(1)
+  await expect(card(page, 'V8')).toBeVisible()
+  await page.locator('#find').fill('Truffée BC')
+  expect(await page.locator('[data-order]').count()).toBeGreaterThan(1)
+  await page.getByRole('button', { name: '✕ Effacer' }).click()
+  await expect(page.locator('[data-order]')).toHaveCount(25)
+})
+
+test('doublon de table : refusé, avec « Ouvrir le bon » ou « En faire un bis »', async ({ page }) => {
+  await rush(page)
+  await page.getByRole('button', { name: '＋ Nouveau bon' }).click()
+  await page.keyboard.type('14')
+  await top(page).getByRole('button', { name: 'Intérieur' }).click()
+  await top(page).getByRole('button', { name: '2 couverts de plus' }).click()
+  await top(page).getByRole('button', { name: 'Choisir les plats →' }).click()
+  await expect(top(page).getByRole('alert').first()).toContainText('Un bon est déjà en cours pour 14 int')
+  await expect(top(page).locator('[data-step="1"]')).toBeVisible()
+  await top(page).getByRole('button', { name: 'En faire un bis' }).click()
+  await top(page).getByRole('button', { name: 'Choisir les plats →' }).click()
+  await expect(top(page).locator('[data-step="2"]')).toContainText('14 bis int')
+  await top(page).getByRole('button', { name: '← Table' }).click()
+  await top(page).getByRole('button', { name: 'Bis' }).click()
+  await top(page).getByRole('button', { name: 'Choisir les plats →' }).click()
+  await top(page).getByRole('button', { name: 'Ouvrir le bon 14 int' }).click()
+  await expect(top(page).getByRole('heading', { name: 'Modifier le bon' })).toBeVisible()
+  await expect(top(page).locator('#num')).toHaveValue('14')
 })

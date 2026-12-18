@@ -34,7 +34,7 @@ test('recette 1 : bons simultanés, plats ≠ couverts, modifier, réclamer, env
   await expect(page.locator('#meta')).toHaveText('3 tables · 11 couverts · 6 plats · 0 réclamés')
   // Doublon refusé.
   await openTable(page, '01', 0, true, '2')
-  await expect(top(page).getByRole('alert')).toHaveText('Un bon existe déjà pour 1 bis int.')
+  await expect(top(page).getByRole('alert')).toContainText('Un bon est déjà en cours pour 1 bis int')
   await top(page).getByRole('button', { name: 'Fermer' }).click()
   // Modifier : ajouter une volaille à V1.
   await page.waitForTimeout(450)

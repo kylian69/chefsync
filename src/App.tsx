@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { applyCustom, sum, totals, zeros } from './domain/calc'
+import { applyCustom, findOrder, sum, totals, zeros } from './domain/calc'
 import { prepareCommit, removeMessage, uid } from './domain/service'
 import type { Order } from './domain/types'
 import { applyUpdate, onUpdateReady } from './pwa'
@@ -21,6 +21,9 @@ interface CustomTarget {
 export function App() {
   const { state, canUndo, saveError, loadError, stale, lost, dispatch, undo, retry, reload, retrySave } = useService()
   const [panel, setPanel] = useState<Panel>(null)
+  const [searching, setSearching] = useState(false)
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
   const [editing, setEditing] = useState<OrderEditing | null>(null)
   const [editKey, setEditKey] = useState(0)
   const [custom, setCustom] = useState<CustomTarget | null>(null)
@@ -36,6 +39,10 @@ export function App() {
     return () => clearInterval(t)
   }, [])
   useEffect(() => onUpdateReady(setUpdateReady), [])
+  // Champ de recherche affiché : il prend le focus (clavier déjà ouvert par le champ relais).
+  useEffect(() => {
+    if (searching) searchRef.current?.focus()
+  }, [searching])
 
   // Premier service réel : on commence par la saisie des stocks.
   useEffect(() => {
@@ -138,6 +145,7 @@ export function App() {
     custom && (custom.uid === null ? editing?.draft : state.orders.find((o) => o.uid === custom.uid))
 
   const covers = sum(state.orders.map((o) => o.covers))
+  const shown = query.trim() ? state.orders.filter((o) => findOrder(o, query)) : state.orders
   // Sur petit écran, l'essentiel seulement (tables, couverts) pour tenir sur une ligne.
   const meta = (
     <>
@@ -151,7 +159,7 @@ export function App() {
   )
 
   return (
-    <div className="mx-auto max-w-[1180px] [padding-top:env(safe-area-inset-top)] [padding-right:max(clamp(10px,2vw,26px),env(safe-area-inset-right))] [padding-bottom:calc(84px+env(safe-area-inset-bottom))] [@media(max-height:500px)]:[padding-bottom:calc(64px+env(safe-area-inset-bottom))] [padding-left:max(clamp(10px,2vw,26px),env(safe-area-inset-left))]">
+    <div className="mx-auto max-w-[1180px] [padding-top:env(safe-area-inset-top)] [padding-right:max(clamp(10px,2vw,26px),env(safe-area-inset-right))] [padding-bottom:calc(76px+env(safe-area-inset-bottom))] [@media(max-height:500px)]:[padding-bottom:calc(64px+env(safe-area-inset-bottom))] [padding-left:max(clamp(10px,2vw,26px),env(safe-area-inset-left))]">
       <input
         ref={kbd}
         aria-hidden
@@ -199,12 +207,59 @@ export function App() {
             </button>
           </p>
         )}
+        {searching && (
+          <div className="mx-auto mb-2 flex max-w-[1180px] gap-2">
+            <input
+              ref={searchRef}
+              id="find"
+              type="text"
+              className="field min-w-0 flex-1 py-2 text-base"
+              placeholder="Table (12), plat, note…"
+              autoComplete="off"
+              enterKeyHint="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                window.scrollTo(0, 0) // résultats en haut, sous les écarts
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+            <button
+              type="button"
+              className="btn shrink-0"
+              onClick={() => {
+                setQuery('')
+                setSearching(false)
+              }}
+            >
+              ✕ Effacer
+            </button>
+          </div>
+        )}
         <div className="mx-auto flex max-w-[1180px] gap-2">
-          <button type="button" className="btn min-h-14 px-4 [@media(max-height:500px)]:min-h-11" onClick={() => setPanel('stock')}>
+          <button type="button" className="btn min-h-12 px-4 [@media(max-height:500px)]:min-h-11" onClick={() => setPanel('stock')}>
             Stocks
           </button>
           <LastSent state={state} onHistory={() => setPanel('history')} />
-          <button type="button" className="btn btn-on min-h-14 flex-1 text-lg whitespace-nowrap [@media(max-height:500px)]:min-h-11" onClick={newOrder}>
+          <button
+            type="button"
+            className="btn min-h-12 w-12 shrink-0 px-0 text-lg [@media(max-height:500px)]:min-h-11"
+            aria-label="Rechercher un bon"
+            aria-pressed={searching}
+            onClick={() => {
+              if (searching) {
+                setSearching(false)
+                setQuery('')
+                searchRef.current?.blur()
+              } else {
+                kbd.current?.focus()
+                setSearching(true)
+              }
+            }}
+          >
+            🔍
+          </button>
+          <button type="button" className="btn btn-on min-h-12 flex-1 text-lg whitespace-nowrap [@media(max-height:500px)]:min-h-11" onClick={newOrder}>
             ＋ Nouveau bon
           </button>
         </div>
@@ -228,7 +283,12 @@ export function App() {
       )}
 
       <main>
-        <Lanes orders={state.orders} now={now} act={act} />
+        {query.trim() && (
+          <p className="my-1 text-sm font-semibold text-accent" role="status" data-found>
+            {shown.length} bon{shown.length > 1 ? 's' : ''} sur {state.orders.length} pour « {query.trim()} »
+          </p>
+        )}
+        <Lanes orders={shown} now={now} act={act} />
         <Tables state={state} t={t} />
       </main>
 
@@ -289,6 +349,7 @@ export function App() {
               setCustom({ uid: null, rowIndex })
               setCustomKey((k) => k + 1)
             }}
+            onOpen={(o) => openOrder(structuredClone(o), o)}
           />
         )}
       </Dialog>

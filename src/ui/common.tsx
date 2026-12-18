@@ -34,6 +34,17 @@ export function shield(ms = SHIELD_MS): void {
   shieldUntil = performance.now() + ms
 }
 
+/**
+ * À la fermeture d'une fenêtre, le navigateur rend le focus au champ actif avant elle
+ * (le champ relais du clavier de « Nouveau bon ») : iOS rouvrirait le clavier. On le relâche.
+ */
+export function releaseKeyboard(): void {
+  const a = document.activeElement
+  if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement) {
+    if (!a.closest('dialog[open]')) a.blur()
+  }
+}
+
 // ——— Fenêtre modale native ———
 export function Dialog({
   open,
@@ -63,7 +74,10 @@ export function Dialog({
       if (first) first.focus()
       else (document.activeElement as HTMLElement | null)?.blur()
     }
-    if (!open && d.open) d.close()
+    if (!open && d.open) {
+      d.close()
+      releaseKeyboard()
+    }
   }, [open])
   return (
     <dialog
@@ -101,7 +115,7 @@ export function Lines({
   const rows = portions(order)
   const extra = describe(order.extra ?? [])
   return (
-    <div className="my-1.5 flex flex-wrap gap-1.5">
+    <div className="my-1 flex flex-wrap gap-1">
       {rows.map((m, r) => {
         const desc = describe(m.d)
         const label = (
