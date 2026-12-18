@@ -7,18 +7,25 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 // ——— Protection contre les doubles appuis ———
 // Après une action sur un bon, son bouton change (Réclamer → Envoyé, Entrées envoyées →
-// Mis au four) : un second appui trop rapide déclencherait l'étape suivante. On l'ignore.
+// Mis au four) ou le bon change de colonne : un second appui trop rapide déclencherait
+// l'étape suivante, ou viserait le bon qui a pris sa place. On l'ignore.
 const lastTap = new Map<string, number>()
 let shieldUntil = 0
 export const TAP_MS = 700
 export const SHIELD_MS = 400
 
-/** Exécute `fn` sauf si la même clé a servi il y a moins de `ms`, ou si l'écran est protégé. */
+/**
+ * Exécute `fn` sauf si la même clé a servi il y a moins de `ms`, ou si l'écran est protégé.
+ * Une action (ms > 0) protège ensuite tout l'écran pendant SHIELD_MS.
+ */
 export function tap(key: string, fn: () => void, ms = TAP_MS): void {
   const now = performance.now()
   if (now < shieldUntil) return
   if ((lastTap.get(key) ?? -Infinity) + ms > now) return
-  lastTap.set(key, now)
+  if (ms > 0) {
+    lastTap.set(key, now)
+    shieldUntil = now + SHIELD_MS
+  }
   fn()
 }
 
@@ -60,7 +67,7 @@ export function Dialog({
         onClose()
       }}
       className={cx(
-        'm-auto max-h-[96dvh] w-[min(540px,97vw)] overscroll-contain rounded-[19px] border border-line bg-panel p-[18px] text-ink max-[620px]:p-3',
+        'm-auto max-h-[96dvh] w-[min(540px,97vw)] [@media(max-height:500px)]:w-[min(720px,97vw)] [@media(max-height:500px)]:py-2.5 overscroll-contain rounded-[19px] border border-line bg-panel p-[18px] text-ink max-[620px]:p-3',
         className,
       )}
     >

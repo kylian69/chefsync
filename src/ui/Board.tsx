@@ -109,15 +109,15 @@ export function OrderCard({ o, now, act }: { o: Order; now: number; act: CardAct
         <button type="button" className="btn btn-mini max-[620px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.edit(o), 0)}>
           Modifier
         </button>
-        <button type="button" className="btn btn-mini max-[620px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.custom(o, null), 0)}>
+        <button type="button" className="btn btn-mini whitespace-nowrap max-[620px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.custom(o, null), 0)}>
           ＋ Suppl.
         </button>
         {o.call ? (
-          <button type="button" className="btn btn-green min-w-[45%] max-[620px]:min-w-0 max-[620px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.send(o))}>
+          <button type="button" className="btn btn-green min-w-[45%] max-[620px]:min-w-0 max-[620px]:basis-full max-[620px]:min-h-12" onClick={() => tap('o:' + o.uid, () => act.send(o))}>
             Envoyé
           </button>
         ) : (
-          <button type="button" className="btn min-w-[45%] max-[620px]:min-w-0 max-[620px]:flex-1" onClick={() => tap('o:' + o.uid, () => act.claim(o))}>
+          <button type="button" className="btn min-w-[45%] max-[620px]:min-w-0 max-[620px]:basis-full max-[620px]:min-h-12" onClick={() => tap('o:' + o.uid, () => act.claim(o))}>
             Réclamer
           </button>
         )}

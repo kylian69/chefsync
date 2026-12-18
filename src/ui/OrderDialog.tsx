@@ -249,7 +249,7 @@ function DishButton({ i, qty, onAdd }: { i: number; qty: number; onAdd: (i: numb
       type="button"
       data-dish={i}
       className={cx(
-        'btn min-h-16 px-0.5 py-2 text-[15px] max-[620px]:text-xs',
+        'btn min-h-16 px-0.5 py-2 text-[15px] max-[620px]:text-xs [@media(max-height:500px)]:min-h-11 [@media(max-height:500px)]:py-1',
         qty ? 'border-[#6bc9a3] bg-[#1a3b32] text-[#adf1d8]' : 'bg-[#233337]',
       )}
       onClick={() => onAdd(i)}
