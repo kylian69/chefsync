@@ -43,9 +43,22 @@ export interface SentOrder extends Order {
   sentAt: number
 }
 
+export type Slot = 'midi' | 'soir'
+
+/** Service du jour : date locale « AAAA-MM-JJ » et créneau. */
+export interface ServiceLabel {
+  date: string
+  slot: Slot
+}
+
 export interface ServiceState {
   serviceId: string
   startedAt: number
+  /** Date et créneau choisis à l'ouverture (absents avant l'historique : déduits de startedAt). */
+  date?: string
+  slot?: Slot
+  /** Premier stock saisi avant tout envoi : base des consommations. */
+  stockStart?: number[]
   /** Données fictives : jamais pour un vrai service. */
   demo: boolean
   /** Stocks saisis au moins une fois pour ce service. */
@@ -55,4 +68,18 @@ export interface ServiceState {
   sent: SentOrder[]
   /** Stock restant par garniture (citron en quarts). */
   stock: number[]
+}
+
+/** Service clos, gardé dans l'historique. */
+export interface ServiceRecord extends ServiceLabel {
+  serviceId: string
+  startedAt: number
+  closedAt: number
+  stockStart?: number[]
+  /** Stock restant à la clôture. */
+  stockEnd: number[]
+  /** Bons envoyés, le plus récent en premier. */
+  sent: SentOrder[]
+  /** Bons encore ouverts à la clôture (jamais envoyés). */
+  unsent: Order[]
 }

@@ -1,5 +1,5 @@
-import { blank, reduce, type Action } from '../domain/service'
-import type { ServiceState } from '../domain/types'
+import { blank, reduce, toRecord, worthKeeping, type Action } from '../domain/service'
+import type { ServiceLabel, ServiceRecord, ServiceState } from '../domain/types'
 import { load, save, StaleError } from './db'
 
 const MAX_UNDO = 60
@@ -44,6 +44,8 @@ export class ServiceStore {
   /** Révision du service enregistré sur laquelle repose l'état affiché. */
   private rev = 0
   private pending: ServiceState | null = null
+  /** Services clos pas encore écrits : partent avec la prochaine écriture, gardés si elle échoue. */
+  private records: ServiceRecord[] = []
   private failed: ServiceState | null = null
   private writing: Promise<void> | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -97,6 +99,7 @@ export class ServiceStore {
       const saved = await this.io.load()
       clearTimeout(this.timer)
       this.pending = this.failed = null
+      this.records = []
       this.undoStack = saved?.undo ?? []
       this.rev = saved?.rev ?? 0
       const s = saved?.state ?? blank()
@@ -124,20 +127,25 @@ export class ServiceStore {
     try {
       while (this.pending) {
         const s = this.pending
+        const records = this.records
         this.pending = null
+        this.records = []
         try {
-          this.rev = await this.io.save(s, this.undoStack, this.rev)
+          this.rev = await this.io.save(s, this.undoStack, this.rev, records)
           this.failed = null
           this.set({ saveError: '' })
           this.channel?.postMessage({ rev: this.rev })
         } catch (e) {
           if (e instanceof StaleError) {
+            // Rien n'a été écrit : le service clos est encore ouvert dans la base.
             this.pending = this.failed = null
+            this.records = []
             clearTimeout(this.timer)
             this.set({ stale: true, lost: true, saveError: '' })
             return
           }
           this.failed = s
+          this.records = [...records, ...this.records]
           this.set({ saveError: 'Dernières actions non enregistrées sur cet appareil. Garder les bons papier.' })
           clearTimeout(this.timer)
           this.timer = setTimeout(() => void this.retrySave(), RETRY_MS)
@@ -172,6 +180,19 @@ export class ServiceStore {
     this.undoStack.push(JSON.stringify(s))
     if (this.undoStack.length > MAX_UNDO) this.undoStack.shift()
     this.commit(next)
+    return true
+  }
+
+  /**
+   * Clôt le service : il rejoint l'historique (sauf démo ou service vide) et le service
+   * `next` s'ouvre, dans la même écriture. Définitif : vide la pile d'annulation.
+   */
+  closeService = (next: ServiceLabel, now = Date.now()): boolean => {
+    const s = this.snap.state
+    if (!s || this.snap.stale) return false
+    if (worthKeeping(s)) this.records.push(toRecord(s, now))
+    this.undoStack = []
+    this.commit(blank(now, next))
     return true
   }
 

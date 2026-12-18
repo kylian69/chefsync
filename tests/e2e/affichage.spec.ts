@@ -45,7 +45,7 @@ test('écran de service lisible et tactile @affichage', async ({ page }, info) =
   expect(add!.y).toBeGreaterThan(vp.height / 2)
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   const bar = await page.getByRole('navigation', { name: 'Actions' }).boundingBox()
-  const last = await page.getByRole('button', { name: 'Nouveau service' }).boundingBox()
+  const last = await page.getByRole('button', { name: /^(Nouveau service|Clore le service)$/ }).boundingBox()
   expect(last!.y + last!.height).toBeLessThanOrEqual(bar!.y)
   if (shots) await page.screenshot({ path: `${shots}/${info.project.name}-bas.png` })
 

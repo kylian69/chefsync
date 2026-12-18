@@ -127,3 +127,85 @@ describe('échec d’écriture', () => {
   })
 })
 
+
+describe('clôture du service', () => {
+  const sendAll = (s: ServiceStore, n: number) => {
+    const st = s.get().state!
+    st.orders.filter((o) => o.call).slice(0, n).forEach((o) => s.dispatch({ type: 'send', uid: o.uid, now: Date.now() }))
+  }
+
+  it('range le service clos et ouvre le suivant dans la même écriture', async () => {
+    const a = await open()
+    a.dispatch({ type: 'setStock', stock: Array(9).fill(40) })
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[1], uid: 'x1' } })
+    a.dispatch({ type: 'send', uid: 'x1', now: Date.now() })
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[2], uid: 'x2' } })
+    await a.flushed()
+    const before = a.get().state!
+    expect(a.closeService({ date: '2026-12-19', slot: 'midi' })).toBe(true)
+    await a.flushed()
+
+    const [r] = await db.listRecords()
+    expect(r.serviceId).toBe(before.serviceId)
+    expect(r.sent.map((o) => o.uid)).toEqual(['x1'])
+    expect(r.unsent.map((o) => o.uid)).toEqual(['x2'])
+    expect(r.stockStart).toEqual(Array(9).fill(40))
+    const saved = (await db.load())!
+    expect(saved.state).toMatchObject({ date: '2026-12-19', slot: 'midi', orders: [], sent: [], stockReady: false })
+    expect(saved.undo).toEqual([]) // la clôture ne s'annule pas
+    expect(a.get().canUndo).toBe(false)
+  })
+
+  it('ne garde ni la démo ni un service vide', async () => {
+    const a = await open()
+    a.closeService({ date: '2026-12-19', slot: 'midi' })
+    a.dispatch({ type: 'rush', now: Date.now() })
+    sendAll(a, 2)
+    a.closeService({ date: '2026-12-19', slot: 'soir' })
+    await a.flushed()
+    expect(await db.listRecords()).toEqual([])
+    expect((await db.load())!.state).toMatchObject({ date: '2026-12-19', slot: 'soir', demo: false })
+  })
+
+  it("une écriture ratée garde le service clos et le range à la nouvelle tentative", async () => {
+    const x = io()
+    const a = await open(x)
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[1], uid: 'x1' } })
+    a.dispatch({ type: 'send', uid: 'x1', now: Date.now() })
+    await a.flushed()
+    x.fail.save = 1
+    a.closeService({ date: '2026-12-20', slot: 'midi' })
+    await a.flushed()
+    expect(a.get().saveError).not.toBe('')
+    expect(await db.listRecords()).toEqual([])
+    expect((await db.load())!.state.sent).toHaveLength(1) // rien de perdu : le service reste ouvert en base
+    await a.retrySave()
+    expect((await db.listRecords()).map((r) => r.sent.length)).toEqual([1])
+    expect((await db.load())!.state).toMatchObject({ date: '2026-12-20', sent: [] })
+  })
+
+  it("une fenêtre périmée ne peut pas clore : rien n'est rangé ni écrasé", async () => {
+    const a = await open()
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[1], uid: 'x1' } })
+    await a.flushed()
+    const b = await open()
+    a.dispatch({ type: 'send', uid: 'x1', now: Date.now() })
+    await a.flushed()
+    b.closeService({ date: '2026-12-20', slot: 'midi' })
+    await b.flushed()
+    expect(b.get().stale).toBe(true)
+    expect(await db.listRecords()).toEqual([])
+    expect((await db.load())!.state.sent).toHaveLength(1)
+  })
+
+  it('retire un service de l’historique', async () => {
+    const a = await open()
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[1], uid: 'x1' } })
+    a.closeService({ date: '2026-12-20', slot: 'midi' })
+    await a.flushed()
+    const [r] = await db.listRecords()
+    await db.removeRecord(r.serviceId)
+    expect(await db.listRecords()).toEqual([])
+    expect((await db.load())!.state.date).toBe('2026-12-20')
+  })
+})

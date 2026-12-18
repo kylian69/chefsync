@@ -2,7 +2,8 @@
 // complet, enregistré ensuite en une seule transaction IndexedDB (voir store/db.ts).
 import { QUENELLE } from './catalog'
 import { applyCustom, consume, zeros } from './calc'
-import type { Delta, Order, ServiceState } from './types'
+import { labelOf } from './label'
+import type { Delta, Order, ServiceLabel, ServiceRecord, ServiceState } from './types'
 import { rush } from './rush'
 
 /** Identifiant unique, disponible aussi hors contexte sécurisé (http sur le réseau local). */
@@ -18,8 +19,30 @@ export function uid(): string {
 }
 
 /** Service réel vide : aucun bon, aucun envoi, stocks à saisir. */
-export function blank(now = Date.now()): ServiceState {
-  return { serviceId: uid(), startedAt: now, demo: false, stockReady: false, orders: [], sent: [], stock: zeros(9) }
+export function blank(now = Date.now(), label?: ServiceLabel): ServiceState {
+  const s: ServiceState = { serviceId: uid(), startedAt: now, demo: false, stockReady: false, orders: [], sent: [], stock: zeros(9) }
+  if (label) Object.assign(s, { date: label.date, slot: label.slot })
+  return s
+}
+
+/** Un service vaut la peine d'être gardé : réel, et au moins un bon saisi. */
+export function worthKeeping(s: ServiceState): boolean {
+  return !s.demo && (s.sent.length > 0 || s.orders.length > 0)
+}
+
+/** Fiche d'historique d'un service clos. */
+export function toRecord(s: ServiceState, now: number): ServiceRecord {
+  const r: ServiceRecord = {
+    ...labelOf(s),
+    serviceId: s.serviceId,
+    startedAt: s.startedAt,
+    closedAt: now,
+    stockEnd: s.stock.slice(),
+    sent: structuredClone(s.sent),
+    unsent: structuredClone(s.orders),
+  }
+  if (s.stockStart) r.stockStart = s.stockStart.slice()
+  return r
 }
 
 /** Bons fictifs de la V4, pour essayer l'écran. Toujours marqués DÉMO. */
@@ -65,7 +88,8 @@ export type Action =
   | { type: 'send'; uid: string; now: number }
   | { type: 'customize'; uid: string; rowIndex: number | null; many: number; delta: Delta }
   | { type: 'setStock'; stock: number[] }
-  | { type: 'newService'; now: number }
+  | { type: 'newService'; now: number; label?: ServiceLabel }
+  | { type: 'setLabel'; label: ServiceLabel }
   | { type: 'demo'; now: number }
   | { type: 'rush'; now: number }
 
@@ -119,10 +143,19 @@ export function reduce(s: ServiceState, a: Action): ServiceState | null {
     }
     case 'customize':
       return patch(s, a.uid, (o) => applyCustom(o, a.rowIndex, a.many, a.delta))
-    case 'setStock':
-      return { ...s, stock: a.stock.slice(), stockReady: true }
+    case 'setStock': {
+      const next = { ...s, stock: a.stock.slice(), stockReady: true }
+      // Stock de départ : le dernier saisi avant le premier envoi (corrections comprises).
+      if (!s.sent.length) next.stockStart = a.stock.slice()
+      return next
+    }
     case 'newService':
-      return blank(a.now)
+      return blank(a.now, a.label)
+    case 'setLabel': {
+      const l = labelOf(s)
+      if (l.date === a.label.date && l.slot === a.label.slot && s.date) return null
+      return { ...s, date: a.label.date, slot: a.label.slot }
+    }
     case 'demo':
       return demo(a.now)
     case 'rush':

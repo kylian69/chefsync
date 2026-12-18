@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { applyCustom, findOrder, sum, totals, zeros } from './domain/calc'
-import { prepareCommit, removeMessage, uid } from './domain/service'
+import { labelOf, labelText } from './domain/label'
+import { prepareCommit, removeMessage, uid, worthKeeping } from './domain/service'
 import type { Order } from './domain/types'
 import { applyUpdate, onUpdateReady } from './pwa'
 import { useService } from './store/useService'
@@ -9,9 +10,10 @@ import { LastSent, Lanes, Tables, Tiles, type CardActions } from './ui/Board'
 import { Dialog, shield } from './ui/common'
 import { CustomDialog } from './ui/CustomDialog'
 import { OrderDialog, type Draft, type OrderEditing } from './ui/OrderDialog'
+import { CloseDialog, StatsDialog } from './ui/Services'
 import { HistoryDialog, StockDialog } from './ui/StockHistory'
 
-type Panel = null | 'order' | 'stock' | 'history'
+type Panel = null | 'order' | 'stock' | 'history' | 'close' | 'stats'
 interface CustomTarget {
   /** uid du bon actif, ou null pour le brouillon de la fenêtre « bon ». */
   uid: string | null
@@ -19,7 +21,7 @@ interface CustomTarget {
 }
 
 export function App() {
-  const { state, canUndo, saveError, loadError, stale, lost, dispatch, undo, retry, reload, retrySave } = useService()
+  const { state, canUndo, saveError, loadError, stale, lost, dispatch, undo, retry, reload, retrySave, closeService } = useService()
   const [panel, setPanel] = useState<Panel>(null)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
@@ -130,15 +132,17 @@ export function App() {
     close()
   }
 
-  function reset(kind: 'demo' | 'rush' | 'newService') {
+  function reset(kind: 'demo' | 'rush') {
     const msg = {
-      demo: 'Charger les bons fictifs et remplacer le service et son historique ?',
-      rush: 'Coup de feu fictif : 25 bons, 100 couverts. Remplacer le service et son historique ? Touchez « Nouveau service » ensuite pour repartir à zéro.',
-      newService: 'Nouveau service ? Les bons, l’historique du service et les stocks seront remis à zéro.',
+      demo: 'Charger les bons fictifs à la place du service en cours ?',
+      rush: 'Coup de feu fictif : 25 bons, 100 couverts, à la place du service en cours. Touchez « Nouveau service » ensuite pour repartir à zéro.',
     }[kind]
-    if (!window.confirm(msg)) return
+    // Un vrai service en cours serait perdu : le dire, et proposer de le clore d'abord.
+    const real = worthKeeping(state!)
+      ? ' Le service en cours (' + labelText(labelOf(state!)) + ') n’est pas clos : il sera perdu, sans entrer dans l’historique.'
+      : ''
+    if (!window.confirm(msg + real)) return
     dispatch({ type: kind, now: Date.now() })
-    if (kind === 'newService') setPanel('stock')
   }
 
   const customOrder =
@@ -178,6 +182,9 @@ export function App() {
           />
           ChefSync
         </strong>
+        <small id="slot" className={(state.demo ? 'max-[559px]:hidden ' : '') + 'rounded-md border border-line px-1.5 py-0.5 text-[13px] font-bold text-accent'}>
+          {labelText(labelOf(state), true)}
+        </small>
         <small id="meta" className="text-[13px] font-semibold text-muted">
           {meta}
         </small>
@@ -305,8 +312,11 @@ export function App() {
         <button type="button" className="btn" onClick={() => reset('rush')}>
           Coup de feu
         </button>
-        <button type="button" className="btn" onClick={() => reset('newService')}>
-          Nouveau service
+        <button type="button" className="btn" onClick={() => setPanel('stats')}>
+          Services et stats
+        </button>
+        <button type="button" className="btn" onClick={() => setPanel('close')}>
+          {worthKeeping(state) ? 'Clore le service' : 'Nouveau service'}
         </button>
         {updateReady && (
           <button
@@ -365,6 +375,22 @@ export function App() {
       </Dialog>
       <Dialog open={panel === 'history'} onClose={close} label="Historique">
         <HistoryDialog sent={state.sent} onClose={close} />
+      </Dialog>
+      <Dialog open={panel === 'close'} onClose={close} label="Clôture du service">
+        <CloseDialog
+          state={state}
+          onClose={close}
+          onConfirm={(next) => {
+            closeService(next)
+            askedStock.current = true
+            setQuery('')
+            setSearching(false)
+            setPanel('stock')
+          }}
+        />
+      </Dialog>
+      <Dialog open={panel === 'stats'} onClose={close} label="Services et stats">
+        <StatsDialog state={state} onClose={close} onSetLabel={(label) => dispatch({ type: 'setLabel', label })} />
       </Dialog>
       <Dialog open={!!custom && !!customOrder} onClose={() => setCustom(null)} label="Garniture">
         {custom && customOrder && (

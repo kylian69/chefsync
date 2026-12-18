@@ -206,6 +206,8 @@ test('nouveau service et démo séparés : la démo est signalée, la remise à 
   await expect(page.getByText('Mode démo')).toBeVisible()
   await page.waitForTimeout(450)
   await page.getByRole('button', { name: 'Nouveau service' }).click()
+  await expect(top(page).getByText('Les bons fictifs sont effacés, sans entrer dans l’historique.')).toBeVisible()
+  await top(page).getByRole('button', { name: /^Commencer / }).click()
   await expect(top(page).getByRole('heading', { name: 'Stock disponible' })).toBeVisible()
   await top(page).getByRole('button', { name: 'Fermer' }).click()
   await expect(page.getByText('Mode démo')).toHaveCount(0)
