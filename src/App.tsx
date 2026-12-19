@@ -137,6 +137,9 @@ export function App() {
       newService: 'Nouveau service ? Les bons, l’historique du service et les stocks seront remis à zéro.',
     }[kind]
     if (!window.confirm(msg)) return
+    // Autre service : une recherche en cours masquerait ses bons.
+    setQuery('')
+    setSearching(false)
     dispatch({ type: kind, now: Date.now() })
     if (kind === 'newService') setPanel('stock')
   }

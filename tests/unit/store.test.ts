@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as db from '../../src/store/db'
 import { ServiceStore } from '../../src/store/store'
 
@@ -127,3 +127,60 @@ describe('échec d’écriture', () => {
   })
 })
 
+
+describe('nouvelle tentative pendant une écriture (revue Codex de 404b674)', () => {
+  it('ne rejoue pas un état dépassé pendant une écriture', async () => {
+    const x = io()
+    const a = await open(x)
+    const { demo } = await import('../../src/domain/service')
+    const order = demo().orders[1]
+    a.dispatch({ type: 'saveOrder', order })
+    await a.flushed()
+    x.fail.save = 1
+    a.dispatch({ type: 'setStock', stock: Array(9).fill(10) })
+    await a.flushed()
+    a.dispatch({ type: 'send', uid: order.uid, now: Date.now() })
+    await a.retrySave()
+    expect((await db.load())!.state).toEqual(a.get().state)
+  })
+
+  it('la relance automatique (5 s) pendant une écriture lente ne fait pas disparaître un envoi', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const fail = { save: 0 }
+      let release: (() => void) | null = null
+      const slow = {
+        load: db.load,
+        save: async (...p: Parameters<typeof db.save>) => {
+          if (fail.save-- > 0) throw new Error('quota')
+          if (release === null) await new Promise<void>((ok) => (release = ok)) // la 1re écriture réussie traîne
+          return db.save(...p)
+        },
+      }
+      const a = new ServiceStore(slow, false)
+      opened.push(a)
+      release = () => undefined // lecture initiale et service vide : pas de retard
+      await a.start()
+      await a.flushed()
+      release = null
+      const { demo } = await import('../../src/domain/service')
+      const order = { ...demo().orders[1], call: true }
+      fail.save = 1
+      a.dispatch({ type: 'saveOrder', order })
+      await a.flushed() // échec : nouvelle tentative programmée dans 5 s
+      expect(a.get().saveError).not.toBe('')
+      a.dispatch({ type: 'send', uid: order.uid, now: Date.now() }) // écriture lente en cours
+      await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(5000) // la relance automatique tombe pendant l'écriture
+      ;(release as unknown as () => void)()
+      await vi.runAllTimersAsync()
+      await a.flushed()
+      const saved = (await db.load())!.state
+      expect(saved.orders).toHaveLength(0)
+      expect(saved.sent.map((o) => o.uid)).toEqual([order.uid])
+      expect(saved).toEqual(a.get().state)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
