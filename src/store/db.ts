@@ -2,18 +2,24 @@
 // Chaque état est écrit en UNE transaction sur tous les magasins : un envoi (retrait du
 // bon, consommation du stock, ajout à l'historique) est donc enregistré entièrement ou pas du tout.
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { Order, SentOrder, ServiceState } from '../domain/types'
+import type { Order, SentOrder, ServiceRecord, ServiceState, Slot } from '../domain/types'
 
 export const DB_NAME = 'chefsync'
 const VERSION = 1
 /** Nombre d'étapes d'annulation conservées après fermeture de l'application. */
 export const SAVED_UNDO = 20
+/** Clés du magasin meta : services clos, et champs de l'historique gardés à part. */
+const ARCHIVE = 'archive:'
+const LABEL = 'label:'
 
 interface Meta {
   serviceId: string
   startedAt: number
   demo: boolean
   stockReady: boolean
+  date?: string
+  slot?: Slot
+  stockStart?: number[]
   savedAt: number
   /** Révision du service enregistré : +1 à chaque écriture. */
   rev?: number
@@ -30,7 +36,18 @@ interface Schema extends DBSchema {
   orders: { key: string; value: Order & { seq: number } }
   sent: { key: string; value: SentOrder & { seq: number } }
   stock: { key: string; value: number[] }
-  meta: { key: string; value: Meta | string[] }
+  // Service en cours ('service'), annulations ('undo') et services clos ('archive:<id>') :
+  // tout dans le même magasin, sans changer la version de la base (aucune migration).
+  // 'label:<id>' : date, créneau et stock de départ du service, à part : 404b674 réécrit
+  // 'service' sans ces champs (retour arrière) mais ne touche pas cette clé.
+  meta: { key: string; value: Meta | string[] | ServiceRecord | Extra }
+}
+
+/** Champs ajoutés par l'historique, gardés aussi hors de 'service' (voir Schema). */
+interface Extra {
+  date?: string
+  slot?: Slot
+  stockStart?: number[]
 }
 
 export interface Saved {
@@ -68,8 +85,13 @@ export async function load(): Promise<Saved | null> {
     tx.objectStore('sent').getAll(),
     tx.objectStore('stock').get('current'),
   ])
+  // Champs absents de 'service' (écrit par une version d'avant l'historique) : copie à part.
+  const extra = meta && !meta.date ? ((await tx.objectStore('meta').get(LABEL + meta.serviceId)) as Extra | undefined) : undefined
   await tx.done
   if (!meta) return null
+  const date = meta.date ?? extra?.date
+  const slot = meta.slot ?? extra?.slot
+  const stockStart = meta.stockStart ?? extra?.stockStart
   const strip = <T extends { seq: number }>({ seq: _seq, ...rest }: T) => rest
   return {
     state: {
@@ -77,6 +99,8 @@ export async function load(): Promise<Saved | null> {
       startedAt: meta.startedAt,
       demo: meta.demo,
       stockReady: meta.stockReady,
+      ...(date && slot ? { date, slot } : {}),
+      ...(stockStart ? { stockStart } : {}),
       orders: orders.sort((a, b) => a.seq - b.seq).map(strip),
       sent: sent.sort((a, b) => a.seq - b.seq).map(strip),
       stock: stock ?? Array(9).fill(0),
@@ -90,8 +114,10 @@ export async function load(): Promise<Saved | null> {
  * Remplace le service enregistré, seulement s'il est encore à la révision `base` lue par
  * cette fenêtre : sinon rien n'est écrit et StaleError est levée. La vérification et
  * l'écriture se font dans la même transaction. Rend la nouvelle révision.
+ * `records` : services clos à ranger dans l'historique, dans la même transaction
+ * (la clôture range l'ancien service et ouvre le suivant d'un seul coup).
  */
-export async function save(state: ServiceState, undo: string[], base: number): Promise<number> {
+export async function save(state: ServiceState, undo: string[], base: number, records: ServiceRecord[] = []): Promise<number> {
   const d = await db()
   const tx = d.transaction(['orders', 'sent', 'stock', 'meta'], 'readwrite')
   const done = tx.done.catch(() => undefined)
@@ -111,6 +137,8 @@ export async function save(state: ServiceState, undo: string[], base: number): P
     stockReady: state.stockReady,
     savedAt: Date.now(),
   }
+  if (state.date && state.slot) Object.assign(meta, { date: state.date, slot: state.slot })
+  if (state.stockStart) meta.stockStart = state.stockStart
   await Promise.all([
     orders.clear(),
     sent.clear(),
@@ -119,9 +147,30 @@ export async function save(state: ServiceState, undo: string[], base: number): P
     tx.objectStore('stock').put(state.stock, 'current'),
     tx.objectStore('meta').put(meta, 'service'),
     tx.objectStore('meta').put(undo.slice(-SAVED_UNDO), 'undo'),
+    ...records.map((r) => tx.objectStore('meta').put(r, ARCHIVE + r.serviceId)),
+    ...(state.date || state.stockStart
+      ? [tx.objectStore('meta').put({ date: state.date, slot: state.slot, stockStart: state.stockStart } satisfies Extra, LABEL + state.serviceId)]
+      : []),
+    // Service clos : sa copie à part ne sert plus.
+    ...records.map((r) => tx.objectStore('meta').delete(LABEL + r.serviceId)),
     tx.done,
   ])
   return base + 1
+}
+
+const archiveKeys = () => IDBKeyRange.bound(ARCHIVE, ARCHIVE + '\uffff')
+
+/** Services clos, du plus récent au plus ancien. */
+export async function listRecords(): Promise<ServiceRecord[]> {
+  const d = await db()
+  const all = (await d.getAll('meta', archiveKeys())) as ServiceRecord[]
+  return all.sort((a, b) => b.closedAt - a.closedAt)
+}
+
+/** Retire un service de l'historique (clos par erreur, essai). */
+export async function removeRecord(serviceId: string): Promise<void> {
+  const d = await db()
+  await d.delete('meta', ARCHIVE + serviceId)
 }
 
 /** Pour les tests : referme et oublie la connexion. */

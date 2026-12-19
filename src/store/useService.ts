@@ -3,7 +3,7 @@ import { askPersistence } from './db'
 import { ServiceStore, type Snapshot } from './store'
 
 export type ServiceApi = Snapshot &
-  Pick<ServiceStore, 'dispatch' | 'undo' | 'retry' | 'reload' | 'retrySave'>
+  Pick<ServiceStore, 'dispatch' | 'undo' | 'retry' | 'reload' | 'retrySave' | 'closeService'>
 
 /** Branche l'interface sur le service enregistré (voir ServiceStore). */
 export function useService(): ServiceApi {
@@ -21,5 +21,6 @@ export function useService(): ServiceApi {
     retry: store.retry,
     reload: store.reload,
     retrySave: store.retrySave,
+    closeService: store.closeService,
   }
 }

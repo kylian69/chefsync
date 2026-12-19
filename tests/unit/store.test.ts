@@ -128,6 +128,88 @@ describe('échec d’écriture', () => {
 })
 
 
+describe('clôture du service', () => {
+  const sendAll = (s: ServiceStore, n: number) => {
+    const st = s.get().state!
+    st.orders.filter((o) => o.call).slice(0, n).forEach((o) => s.dispatch({ type: 'send', uid: o.uid, now: Date.now() }))
+  }
+
+  it('range le service clos et ouvre le suivant dans la même écriture', async () => {
+    const a = await open()
+    a.dispatch({ type: 'setStock', stock: Array(9).fill(40) })
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[1], uid: 'x1' } })
+    a.dispatch({ type: 'send', uid: 'x1', now: Date.now() })
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[2], uid: 'x2' } })
+    await a.flushed()
+    const before = a.get().state!
+    expect(a.closeService({ date: '2026-12-19', slot: 'midi' })).toBe(true)
+    await a.flushed()
+
+    const [r] = await db.listRecords()
+    expect(r.serviceId).toBe(before.serviceId)
+    expect(r.sent.map((o) => o.uid)).toEqual(['x1'])
+    expect(r.unsent.map((o) => o.uid)).toEqual(['x2'])
+    expect(r.stockStart).toEqual(Array(9).fill(40))
+    const saved = (await db.load())!
+    expect(saved.state).toMatchObject({ date: '2026-12-19', slot: 'midi', orders: [], sent: [], stockReady: false })
+    expect(saved.undo).toEqual([]) // la clôture ne s'annule pas
+    expect(a.get().canUndo).toBe(false)
+  })
+
+  it('ne garde ni la démo ni un service vide', async () => {
+    const a = await open()
+    a.closeService({ date: '2026-12-19', slot: 'midi' })
+    a.dispatch({ type: 'rush', now: Date.now() })
+    sendAll(a, 2)
+    a.closeService({ date: '2026-12-19', slot: 'soir' })
+    await a.flushed()
+    expect(await db.listRecords()).toEqual([])
+    expect((await db.load())!.state).toMatchObject({ date: '2026-12-19', slot: 'soir', demo: false })
+  })
+
+  it("une écriture ratée garde le service clos et le range à la nouvelle tentative", async () => {
+    const x = io()
+    const a = await open(x)
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[1], uid: 'x1' } })
+    a.dispatch({ type: 'send', uid: 'x1', now: Date.now() })
+    await a.flushed()
+    x.fail.save = 1
+    a.closeService({ date: '2026-12-20', slot: 'midi' })
+    await a.flushed()
+    expect(a.get().saveError).not.toBe('')
+    expect(await db.listRecords()).toEqual([])
+    expect((await db.load())!.state.sent).toHaveLength(1) // rien de perdu : le service reste ouvert en base
+    await a.retrySave()
+    expect((await db.listRecords()).map((r) => r.sent.length)).toEqual([1])
+    expect((await db.load())!.state).toMatchObject({ date: '2026-12-20', sent: [] })
+  })
+
+  it("une fenêtre périmée ne peut pas clore : rien n'est rangé ni écrasé", async () => {
+    const a = await open()
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[1], uid: 'x1' } })
+    await a.flushed()
+    const b = await open()
+    a.dispatch({ type: 'send', uid: 'x1', now: Date.now() })
+    await a.flushed()
+    b.closeService({ date: '2026-12-20', slot: 'midi' })
+    await b.flushed()
+    expect(b.get().stale).toBe(true)
+    expect(await db.listRecords()).toEqual([])
+    expect((await db.load())!.state.sent).toHaveLength(1)
+  })
+
+  it('retire un service de l’historique', async () => {
+    const a = await open()
+    a.dispatch({ type: 'saveOrder', order: { ...(await import('../../src/domain/service')).demo().orders[1], uid: 'x1' } })
+    a.closeService({ date: '2026-12-20', slot: 'midi' })
+    await a.flushed()
+    const [r] = await db.listRecords()
+    await db.removeRecord(r.serviceId)
+    expect(await db.listRecords()).toEqual([])
+    expect((await db.load())!.state.date).toBe('2026-12-20')
+  })
+})
+
 describe('nouvelle tentative pendant une écriture (revue Codex de 404b674)', () => {
   it('ne rejoue pas un état dépassé pendant une écriture', async () => {
     const x = io()
@@ -182,5 +264,112 @@ describe('nouvelle tentative pendant une écriture (revue Codex de 404b674)', ()
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('clôture et nouvelle tentative (revue Codex de 7973620)', () => {
+  it('ne rejoue pas un état dépassé pendant une écriture', async () => {
+    const x = io()
+    const a = await open(x)
+    const { demo } = await import('../../src/domain/service')
+    const order = demo().orders[1]
+    a.dispatch({ type: 'saveOrder', order })
+    await a.flushed()
+    x.fail.save = 1
+    a.dispatch({ type: 'setStock', stock: Array(9).fill(10) })
+    await a.flushed()
+    a.closeService({ date: '2026-12-19', slot: 'soir' })
+    await a.retrySave()
+    expect((await db.load())!.state).toEqual(a.get().state)
+  })
+
+  /** Le service clos est seulement dans l'historique, jamais encore le service actif. */
+  async function onlyArchived(closedId: string) {
+    const records = await db.listRecords()
+    const active = (await db.load())!.state
+    expect(records.map((r) => r.serviceId)).toEqual([closedId])
+    expect(active.serviceId).not.toBe(closedId)
+    expect(active.orders).toEqual([])
+  }
+
+  it('relance manuelle pendant la clôture : le service clos reste seulement archivé', async () => {
+    const x = io()
+    const a = await open(x)
+    const { demo } = await import('../../src/domain/service')
+    a.dispatch({ type: 'saveOrder', order: demo().orders[1] })
+    await a.flushed()
+    const closedId = a.get().state!.serviceId
+    x.fail.save = 1
+    a.dispatch({ type: 'setStock', stock: Array(9).fill(10) })
+    await a.flushed()
+    a.closeService({ date: '2026-12-19', slot: 'soir' })
+    await a.retrySave()
+    await a.retrySave()
+    await onlyArchived(closedId)
+  })
+
+  it('relance automatique (5 s) pendant une clôture lente : le service clos reste seulement archivé', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const fail = { save: 0 }
+      let gate: Promise<void> | null = null
+      let release = () => undefined as void
+      const slow = {
+        load: db.load,
+        save: async (...p: Parameters<typeof db.save>) => {
+          if (fail.save-- > 0) throw new Error('quota')
+          if (gate) await gate
+          return db.save(...p)
+        },
+      }
+      const a = new ServiceStore(slow, false)
+      opened.push(a)
+      await a.start()
+      await a.flushed()
+      const { demo } = await import('../../src/domain/service')
+      a.dispatch({ type: 'saveOrder', order: demo().orders[1] })
+      await a.flushed()
+      const closedId = a.get().state!.serviceId
+      fail.save = 1
+      a.dispatch({ type: 'setStock', stock: Array(9).fill(10) })
+      await a.flushed() // échec : nouvelle tentative dans 5 s
+      gate = new Promise<void>((ok) => (release = ok))
+      a.closeService({ date: '2026-12-19', slot: 'soir' }) // écriture de clôture lente
+      await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(5000)
+      gate = null
+      release()
+      await vi.runAllTimersAsync()
+      await a.flushed()
+      await onlyArchived(closedId)
+      expect((await db.load())!.state).toEqual(a.get().state)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('retour arrière vers 404b674 (revue Codex de 7973620)', () => {
+  it('une écriture par 404b674 ne perd ni la date, ni le créneau, ni le stock de départ, ni l’historique', async () => {
+    const legacy = await import('./fixtures/db-404b674')
+    const a = await open()
+    const { demo } = await import('../../src/domain/service')
+    a.dispatch({ type: 'saveOrder', order: { ...demo().orders[1], uid: 'old' } })
+    a.closeService({ date: '2026-12-19', slot: 'midi' })
+    a.dispatch({ type: 'setStock', stock: Array(9).fill(12) })
+    await a.flushed()
+    a.stop()
+    await db.closeForTests()
+
+    // Retour arrière : 404b674 lit puis réécrit le service, sans les nouveaux champs.
+    const old = (await legacy.load())!
+    expect(old.state).not.toHaveProperty('date')
+    await legacy.save({ ...old.state, stock: Array(9).fill(11) }, old.undo, old.rev)
+    await legacy.closeForTests()
+
+    // Remise à jour : tout est là.
+    const saved = (await db.load())!
+    expect(saved.state).toMatchObject({ date: '2026-12-19', slot: 'midi', stockStart: Array(9).fill(12), stock: Array(9).fill(11) })
+    expect((await db.listRecords()).map((r) => r.sent.length + r.unsent.length)).toEqual([1])
   })
 })
