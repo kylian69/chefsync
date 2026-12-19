@@ -110,3 +110,19 @@ test('groupe : nom obligatoire et unique, modification depuis le bon', async ({ 
   await page.waitForTimeout(450)
   await expect(card(page, 'Séminaire')).toContainText('12 × Volaille')
 })
+
+test('session Access expirée : « Se reconnecter » apparaît et passe par le réseau, pas par le cache', async ({ page }) => {
+  acceptDialogs(page)
+  await fresh(page)
+  await top(page).getByRole('button', { name: 'Fermer' }).click()
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
+  await expect(page.locator('[data-reconnect]')).toHaveCount(0)
+  // Access sans session : le service worker est remplacé par une redirection vers sa page de connexion.
+  await page.route('**/sw.js', (r) => r.fulfill({ status: 302, headers: { location: 'https://exemple.cloudflareaccess.com/cdn-cgi/access/login' } }))
+  await page.route('**/connexion', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Connexion Access</h1>' }))
+  await page.reload()
+  await top(page).getByRole('button', { name: 'Fermer' }).click()
+  await expect(page.locator('[data-reconnect]')).toBeVisible()
+  await page.locator('[data-reconnect]').click()
+  await expect(page.getByRole('heading', { name: 'Connexion Access' })).toBeVisible() // réseau, pas l'application en cache
+})

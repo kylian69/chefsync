@@ -3,7 +3,7 @@ import { applyCustom, findOrder, sum, totals, zeros } from './domain/calc'
 import { labelOf, labelText } from './domain/label'
 import { prepareCommit, removeMessage, uid, worthKeeping } from './domain/service'
 import type { Order, SpecialDish } from './domain/types'
-import { applyUpdate, onUpdateReady } from './pwa'
+import { applyUpdate, onAccessExpired, onUpdateReady, reconnect } from './pwa'
 import { useService } from './store/useService'
 import { useWakeLock } from './store/useWakeLock'
 import { Groups, LastSent, Lanes, Tables, Tiles, type CardActions } from './ui/Board'
@@ -36,6 +36,7 @@ export function App() {
   const [customKey, setCustomKey] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const [updateReady, setUpdateReady] = useState(false)
+  const [accessExpired, setAccessExpired] = useState(false)
   const askedStock = useRef(false)
   const kbd = useRef<HTMLInputElement>(null)
   const wake = useWakeLock()
@@ -45,6 +46,7 @@ export function App() {
     return () => clearInterval(t)
   }, [])
   useEffect(() => onUpdateReady(setUpdateReady), [])
+  useEffect(() => onAccessExpired(setAccessExpired), [])
   // Plats spéciaux enregistrés (menus de groupe), hors du service.
   useEffect(() => {
     listSpecials().then(setCatalog, () => undefined)
@@ -350,6 +352,20 @@ export function App() {
         <button type="button" className="btn" onClick={() => setPanel('close')}>
           {worthKeeping(state) ? 'Clore le service' : 'Nouveau service'}
         </button>
+        {accessExpired && !updateReady && (
+          <button
+            type="button"
+            className="btn ml-auto border-accent text-accent"
+            data-reconnect
+            onClick={() =>
+              window.confirm(
+                'Session expirée : les mises à jour ne peuvent plus arriver. Se reconnecter maintenant (réseau nécessaire, hors service) ? Les bons et l’historique restent sur cet appareil.',
+              ) && reconnect()
+            }
+          >
+            Se reconnecter
+          </button>
+        )}
         {updateReady && (
           <button
             type="button"
