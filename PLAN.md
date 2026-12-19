@@ -30,5 +30,6 @@
 
 - [ ] Corrections issues du service
 - [x] Historique des services (date, midi / soir, clôture) et statistiques (#2)
+- [x] Groupes avec plats spéciaux, réclamés du plus ancien au plus récent (#3)
 - [ ] Revue croisée par Codex (données, déploiement)
 - [ ] Synchronisation multi-utilisateur, extension à toute la cuisine

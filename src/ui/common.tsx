@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { DISH_COLORS, DISHES } from '../domain/catalog'
-import { describe, portions } from '../domain/calc'
+import { describe, portions, sidesText } from '../domain/calc'
 import type { Order, SentOrder } from '../domain/types'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -102,13 +102,16 @@ export function Dialog({
   )
 }
 
+/** Repère des plats spéciaux : neutre, distinct des couleurs de la carte. */
+export const SPECIAL_COLOR = '#c9c2b1'
+
 // ——— Lignes d'un bon ———
 export function Lines({
   order,
   mode,
   onRow,
 }: {
-  order: Pick<Order, 'q' | 'mods' | 'extra'>
+  order: Pick<Order, 'q' | 'mods' | 'extra' | 'specials'>
   mode: 'read' | 'live' | 'draft'
   onRow?: (rowIndex: number | null) => void
 }) {
@@ -140,6 +143,13 @@ export function Lines({
           </button>
         )
       })}
+      {/* Plats spéciaux (groupes) : garnitures fixées par le plat, modifiées dans la fenêtre du groupe. */}
+      {(order.specials ?? []).map((sp) => (
+        <div key={sp.sid} className="line line-special" style={{ borderLeftColor: SPECIAL_COLOR }} data-special={sp.name}>
+          {sp.n} × {sp.name}
+          {sidesText(sp.sides) && <small className="block text-[12px] text-muted">{sidesText(sp.sides)}</small>}
+        </div>
+      ))}
       {(extra || mode === 'draft') &&
         (mode === 'read' ? (
           <div className="line line-changed">Table · {extra}</div>
@@ -167,6 +177,7 @@ export function Receipt({ o }: { o: SentOrder }) {
     <div className="mt-1">
       <div className="flex flex-wrap items-center gap-[7px]">
         <strong className="text-[17px]">{o.id}</strong>
+        {o.group && <span className="group-tag">Groupe</span>}
         {o.vip && <span className="vip">★ VIP</span>}
         <small className="text-[13px] text-muted">{o.covers} couv.</small>
         <small className="ml-auto text-[13px] text-muted">envoyé {clock(o.sentAt)}</small>

@@ -1,5 +1,5 @@
 import { DISHES, QUENELLE, SIDES, TILE_SHORT, TILE_SIDES } from '../domain/catalog'
-import { ovenText, signed, tone, type Totals } from '../domain/calc'
+import { byClaim, byGroupTime, ovenText, signed, tone, type Totals } from '../domain/calc'
 import type { Order, ServiceState } from '../domain/types'
 import { cx, hm, Lines, tap } from './common'
 
@@ -102,6 +102,7 @@ export function OrderCard({ o, now, act }: { o: Order; now: number; act: CardAct
     >
       <div className="flex flex-wrap items-center gap-x-[7px] gap-y-0.5">
         <strong className="text-xl leading-tight">{o.id}</strong>
+        {o.group && <span className="group-tag">Groupe{o.group.at ? ' · prévu ' + o.group.at : ''}</span>}
         {o.vip && <span className="vip">★ VIP</span>}
         {waited !== null && (
           <span
@@ -139,8 +140,31 @@ export function OrderCard({ o, now, act }: { o: Order; now: number; act: CardAct
   )
 }
 
+/** Groupes saisis avant le service, à part tant qu'ils ne sont pas réclamés (par heure prévue). */
+export function Groups({ orders, now, act, onNew }: { orders: Order[]; now: number; act: CardActions; onNew: () => void }) {
+  const groups = byGroupTime(orders.filter((o) => o.group && !o.call))
+  if (!groups.length) return null
+  return (
+    <section className="mt-1 mb-2" data-lane="groupes" aria-label="Groupes">
+      <h2 className="mt-0 mb-1 flex items-center gap-2 border-b-2 border-current py-0.5 text-[15px] font-bold text-[#cfe0ff]">
+        Groupes
+        <button type="button" className="btn btn-mini ml-auto py-0 text-[13px]" onClick={onNew}>
+          ＋ Groupe
+        </button>
+        <span className="rounded-md border border-line px-2 py-px text-sm leading-tight">{groups.length}</span>
+      </h2>
+      <div className="grid grid-cols-2 gap-x-3 max-[559px]:block">
+        {groups.map((o) => (
+          <OrderCard key={o.uid} o={o} now={now} act={act} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
 export function Lanes({ orders, now, act }: { orders: Order[]; now: number; act: CardActions }) {
-  const lanes = [orders.filter((o) => o.call), orders.filter((o) => !o.call)]
+  // Réclamés : du plus ancien au plus récent. En attente : ordre de saisie, sans les groupes (section à part).
+  const lanes = [byClaim(orders.filter((o) => o.call)), orders.filter((o) => !o.call && !o.group)]
   return (
     // Écran étroit (téléphone fermé en portrait) : colonnes l'une sous l'autre, réclamés d'abord.
     <div className="mt-1 mb-4 grid grid-cols-2 gap-3 max-[620px]:gap-[7px] max-[559px]:block">
@@ -230,7 +254,12 @@ export function Tables({ state, t }: { state: ServiceState; t: Totals }) {
         <Table title="Garnitures" labels={SIDES} a={t.total} r={t.req} stock={state.stock} />
       </div>
       <div>
-        <Table title="Plats à envoyer" labels={DISHES} a={t.all} r={t.called} />
+        <Table
+          title="Plats à envoyer"
+          labels={[...DISHES, ...t.specials.map((x) => x.name)]}
+          a={[...t.all, ...t.specials.map((x) => x.n)]}
+          r={[...t.called, ...t.specials.map((x) => x.called)]}
+        />
       </div>
     </div>
   )
