@@ -76,7 +76,7 @@ export interface Summary {
   used: number[]
   stockStart?: number[]
   stockEnd: number[]
-  /** Assiettes modifiées, et les modifications les plus fréquentes. */
+  /** Assiettes modifiées, et toutes les modifications, des plus fréquentes aux plus rares. */
   modified: number
   mods: { text: string; n: number }[]
 }
@@ -107,8 +107,12 @@ export function summarize(d: ServiceData): Summary {
   }
   const claimed = sent.filter((o) => o.claimedAt !== undefined)
   const passe = claimed.map((o) => ({ id: o.id, minutes: minutes(o.claimedAt!, o.sentAt) }))
-  // Moins de 30 s entre saisie et réclamation : bon saisi en direct, sans attente.
-  const waited = claimed.map((o) => minutes(o.createdAt, o.claimedAt!)).filter((m) => m >= 0.5)
+  // Bons saisis en direct exclus : aucune attente. Bons d'avant ce marquage : moins de 30 s = direct.
+  const waited = claimed
+    .filter((o) => o.direct !== true)
+    .map((o) => ({ o, m: minutes(o.createdAt, o.claimedAt!) }))
+    .filter(({ o, m }) => o.direct === false || m >= 0.5)
+    .map(({ m }) => m)
   const oven = sent.filter((o) => o.start !== undefined && o.q[QUENELLE]).map((o) => minutes(o.start!, o.sentAt))
 
   const times = sent.map((o) => o.sentAt)
@@ -151,8 +155,13 @@ export function summarize(d: ServiceData): Summary {
     stockStart: d.stockStart,
     stockEnd: d.stockEnd,
     modified,
-    mods: [...mods].map(([text, n]) => ({ text, n })).sort((a, b) => b.n - a.n || a.text.localeCompare(b.text)).slice(0, 5),
+    mods: ranked(mods),
   }
+}
+
+/** Modifications triées (fréquence, puis nom), sans limite : l'affichage choisit combien en montrer. */
+function ranked(m: Map<string, number>): { text: string; n: number }[] {
+  return [...m].map(([text, n]) => ({ text, n })).sort((a, b) => b.n - a.n || a.text.localeCompare(b.text))
 }
 
 /** Garnitures pour lesquelles les bons envoyés ont demandé plus que le stock de départ. */
@@ -173,7 +182,8 @@ export interface Overview {
   /** Couverts moyens par jour de la semaine (lundi = 0), null sans service. */
   byWeekday: (number | null)[]
   dishes: number[]
-  /** Garnitures consommées pour 10 couverts. */
+  /** Garnitures consommées (total) et pour 10 couverts (affichage). */
+  used: number[]
   per10: number[]
   passe: Spread | null
   best?: Summary
@@ -203,14 +213,19 @@ export function overview(list: Summary[], data: ServiceData[]): Overview {
     avgSoir: mean(list.filter((s) => s.label.slot === 'soir').map((s) => s.covers)),
     byWeekday: days.map(mean),
     dishes,
+    used,
     per10: used.map((u) => (covers ? (u * 10) / covers : 0)),
     passe: spread(passe),
     best: list.reduce<Summary | undefined>((b, s) => (!b || s.covers > b.covers ? s : b), undefined),
-    mods: [...mods].map(([text, n]) => ({ text, n })).sort((a, b) => b.n - a.n || a.text.localeCompare(b.text)).slice(0, 5),
+    mods: ranked(mods),
   }
 }
 
-/** Mise en place conseillée pour `covers` couverts, d'après la consommation pour 10 couverts. */
-export function forecast(per10: number[], covers: number): number[] {
-  return per10.map((v) => Math.ceil((v * covers) / 10))
+/**
+ * Mise en place conseillée pour `expected` couverts : consommation observée ramenée aux couverts
+ * prévus, arrondie au-dessus. Calcul en entiers (pas de ratio arrondi) : 5 portions pour
+ * 11 couverts donnent 5 pour 11 couverts, pas 6.
+ */
+export function forecast(used: number[], covers: number, expected: number): number[] {
+  return used.map((u) => (covers > 0 ? Math.ceil((u * expected) / covers) : 0))
 }

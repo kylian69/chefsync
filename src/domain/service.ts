@@ -176,6 +176,8 @@ export interface Prepared {
 export function prepareCommit(draft: Order, original: Order | undefined, direct: boolean, now = Date.now()): Prepared {
   const order: Order = { ...structuredClone(draft), call: direct }
   if (direct && order.claimedAt === undefined) order.claimedAt = now
+  // Mode de création, pour les statistiques (attente saisie → réclamé).
+  if (!original) order.direct = direct
   const qn = order.q[QUENELLE]
   let warning: string | undefined
   if (!qn) {

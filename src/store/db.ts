@@ -8,6 +8,9 @@ export const DB_NAME = 'chefsync'
 const VERSION = 1
 /** Nombre d'étapes d'annulation conservées après fermeture de l'application. */
 export const SAVED_UNDO = 20
+/** Clés du magasin meta : services clos, et champs de l'historique gardés à part. */
+const ARCHIVE = 'archive:'
+const LABEL = 'label:'
 
 interface Meta {
   serviceId: string
@@ -35,7 +38,16 @@ interface Schema extends DBSchema {
   stock: { key: string; value: number[] }
   // Service en cours ('service'), annulations ('undo') et services clos ('archive:<id>') :
   // tout dans le même magasin, sans changer la version de la base (aucune migration).
-  meta: { key: string; value: Meta | string[] | ServiceRecord }
+  // 'label:<id>' : date, créneau et stock de départ du service, à part : 404b674 réécrit
+  // 'service' sans ces champs (retour arrière) mais ne touche pas cette clé.
+  meta: { key: string; value: Meta | string[] | ServiceRecord | Extra }
+}
+
+/** Champs ajoutés par l'historique, gardés aussi hors de 'service' (voir Schema). */
+interface Extra {
+  date?: string
+  slot?: Slot
+  stockStart?: number[]
 }
 
 export interface Saved {
@@ -73,8 +85,13 @@ export async function load(): Promise<Saved | null> {
     tx.objectStore('sent').getAll(),
     tx.objectStore('stock').get('current'),
   ])
+  // Champs absents de 'service' (écrit par une version d'avant l'historique) : copie à part.
+  const extra = meta && !meta.date ? ((await tx.objectStore('meta').get(LABEL + meta.serviceId)) as Extra | undefined) : undefined
   await tx.done
   if (!meta) return null
+  const date = meta.date ?? extra?.date
+  const slot = meta.slot ?? extra?.slot
+  const stockStart = meta.stockStart ?? extra?.stockStart
   const strip = <T extends { seq: number }>({ seq: _seq, ...rest }: T) => rest
   return {
     state: {
@@ -82,8 +99,8 @@ export async function load(): Promise<Saved | null> {
       startedAt: meta.startedAt,
       demo: meta.demo,
       stockReady: meta.stockReady,
-      ...(meta.date && meta.slot ? { date: meta.date, slot: meta.slot } : {}),
-      ...(meta.stockStart ? { stockStart: meta.stockStart } : {}),
+      ...(date && slot ? { date, slot } : {}),
+      ...(stockStart ? { stockStart } : {}),
       orders: orders.sort((a, b) => a.seq - b.seq).map(strip),
       sent: sent.sort((a, b) => a.seq - b.seq).map(strip),
       stock: stock ?? Array(9).fill(0),
@@ -131,12 +148,16 @@ export async function save(state: ServiceState, undo: string[], base: number, re
     tx.objectStore('meta').put(meta, 'service'),
     tx.objectStore('meta').put(undo.slice(-SAVED_UNDO), 'undo'),
     ...records.map((r) => tx.objectStore('meta').put(r, ARCHIVE + r.serviceId)),
+    ...(state.date || state.stockStart
+      ? [tx.objectStore('meta').put({ date: state.date, slot: state.slot, stockStart: state.stockStart } satisfies Extra, LABEL + state.serviceId)]
+      : []),
+    // Service clos : sa copie à part ne sert plus.
+    ...records.map((r) => tx.objectStore('meta').delete(LABEL + r.serviceId)),
     tx.done,
   ])
   return base + 1
 }
 
-const ARCHIVE = 'archive:'
 const archiveKeys = () => IDBKeyRange.bound(ARCHIVE, ARCHIVE + '\uffff')
 
 /** Services clos, du plus récent au plus ancien. */

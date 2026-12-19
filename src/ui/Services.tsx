@@ -184,7 +184,7 @@ function Mods({ list, modified, plates }: { list: { text: string; n: number }[];
       )}
       {list.length ? (
         <ol className="my-1 pl-5 text-sm">
-          {list.map((m) => (
+          {list.slice(0, 5).map((m) => (
             <li key={m.text}>
               {m.text} · <b>{m.n}</b>
             </li>
@@ -298,7 +298,7 @@ function Overview({ list, data, onOpen }: { list: Summary[]; data: ServiceData[]
   const o = useMemo(() => overview(list, data), [list, data])
   const [expected, setExpected] = useState(() => String(Math.round(o.avg) || ''))
   const n = Number(expected)
-  const plan = Number.isFinite(n) && n > 0 ? forecast(o.per10, n) : null
+  const plan = Number.isFinite(n) && n > 0 ? forecast(o.used, o.covers, n) : null
   return (
     <div data-overview>
       <div className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-4">
@@ -385,15 +385,20 @@ type Scope = { kind: 'current' } | { kind: 'history' } | { kind: 'record'; id: s
 type SlotFilter = 'all' | Slot
 type Period = 30 | 0
 
-function download(records: ServiceRecord[]) {
+/** Télécharge TOUT l'historique, relu dans la base au moment du clic (pas la liste affichée ni filtrée). */
+async function download(): Promise<number> {
+  const records = await listRecords()
   const blob = new Blob([JSON.stringify({ app: 'chefsync', exportedAt: new Date().toISOString(), services: records }, null, 1)], {
     type: 'application/json',
   })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = 'chefsync-historique-' + new Date().toISOString().slice(0, 10) + '.json'
+  a.download = 'chefsync-historique-' + isoDay(Date.now()) + '.json'
+  document.body.append(a)
   a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+  return records.length
 }
 
 export function StatsDialog({
@@ -411,6 +416,7 @@ export function StatsDialog({
   const [slot, setSlot] = useState<SlotFilter>('all')
   const [period, setPeriod] = useState<Period>(0)
   const [editLabel, setEditLabel] = useState(false)
+  const [exported, setExported] = useState('')
 
   useEffect(() => {
     let live = true
@@ -514,9 +520,23 @@ export function StatsDialog({
             <Overview list={summaries} data={filtered} onOpen={(id) => setScope({ kind: 'record', id })} />
           )}
           {records && records.length > 0 && (
-            <button type="button" className="btn my-2" onClick={() => download(records)}>
-              Exporter l’historique (fichier)
+            <button
+              type="button"
+              className="btn my-2"
+              onClick={() =>
+                void download().then(
+                  (n) => setExported(n + ' service' + (n > 1 ? 's' : '') + ' exporté' + (n > 1 ? 's' : '') + ', midi et soir, sans filtre.'),
+                  () => setExported('Export impossible : réessayer.'),
+                )
+              }
+            >
+              Exporter tout l’historique (fichier)
             </button>
+          )}
+          {exported && (
+            <p className="my-1 text-sm text-muted" role="status" data-exported>
+              {exported}
+            </p>
           )}
         </>
       )}

@@ -348,3 +348,28 @@ describe('clôture et nouvelle tentative (revue Codex de 7973620)', () => {
     }
   })
 })
+
+describe('retour arrière vers 404b674 (revue Codex de 7973620)', () => {
+  it('une écriture par 404b674 ne perd ni la date, ni le créneau, ni le stock de départ, ni l’historique', async () => {
+    const legacy = await import('./fixtures/db-404b674')
+    const a = await open()
+    const { demo } = await import('../../src/domain/service')
+    a.dispatch({ type: 'saveOrder', order: { ...demo().orders[1], uid: 'old' } })
+    a.closeService({ date: '2026-12-19', slot: 'midi' })
+    a.dispatch({ type: 'setStock', stock: Array(9).fill(12) })
+    await a.flushed()
+    a.stop()
+    await db.closeForTests()
+
+    // Retour arrière : 404b674 lit puis réécrit le service, sans les nouveaux champs.
+    const old = (await legacy.load())!
+    expect(old.state).not.toHaveProperty('date')
+    await legacy.save({ ...old.state, stock: Array(9).fill(11) }, old.undo, old.rev)
+    await legacy.closeForTests()
+
+    // Remise à jour : tout est là.
+    const saved = (await db.load())!
+    expect(saved.state).toMatchObject({ date: '2026-12-19', slot: 'midi', stockStart: Array(9).fill(12), stock: Array(9).fill(11) })
+    expect((await db.listRecords()).map((r) => r.sent.length + r.unsent.length)).toEqual([1])
+  })
+})

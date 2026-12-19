@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compareLabels, labelAt, labelOf, labelText, nextLabel } from '../../src/domain/label'
 import { rush } from '../../src/domain/rush'
-import { reduce } from '../../src/domain/service'
+import { prepareCommit, reduce } from '../../src/domain/service'
 import { forecast, fromState, overview, shortages, spread, summarize } from '../../src/domain/stats'
 import type { SentOrder } from '../../src/domain/types'
 
@@ -44,6 +44,62 @@ describe('date et créneau', () => {
 })
 
 describe('statistiques', () => {
+  const sentAt = 10 * 60_000
+  const bon = (uid: string, extra: Partial<SentOrder>): SentOrder => ({
+    uid,
+    id: uid,
+    zone: 0,
+    num: 1,
+    bis: false,
+    covers: 2,
+    vip: false,
+    note: '',
+    q: [0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0],
+    mods: [],
+    call: true,
+    alert: true,
+    createdAt: 0,
+    sentAt,
+    ...extra,
+  })
+  const service = (sent: SentOrder[]) =>
+    summarize({ date: '2026-12-19', slot: 'midi', serviceId: 's', startedAt: 0, stockEnd: Array(9).fill(0), sent, unsent: [] })
+
+  it('attente saisie → réclamé : bons en direct exclus d’après leur mode, pas d’après le délai', () => {
+    const s = service([
+      bon('direct-lent', { direct: true, claimedAt: 9 * 60_000 }), // saisie longue puis Direct : pas d'attente
+      bon('attente-courte', { direct: false, claimedAt: 20_000 }), // vraie attente de 20 s : comptée
+      bon('ancien-direct', { claimedAt: 10_000 }), // bon d'avant le marquage, 10 s : supposé direct
+      bon('ancien-attente', { claimedAt: 5 * 60_000 }),
+    ])
+    expect(s.wait).toEqual({ n: 2, median: 3, p90: 5, max: 5 }) // 20 s et 5 min ; ni 9 min ni 10 s
+  })
+
+  it('le mode Direct est enregistré à la création, et conservé en modification', () => {
+    const draft = rush(0).orders[10]
+    expect(prepareCommit({ ...draft, direct: undefined }, undefined, true, 5).order.direct).toBe(true)
+    expect(prepareCommit({ ...draft, direct: undefined }, undefined, false, 5).order.direct).toBe(false)
+    const saved = { ...draft, direct: false }
+    expect(prepareCommit(saved, saved, true, 5).order.direct).toBe(false)
+  })
+
+  it('variantes : classement sur toutes les modifications, pas sur les 5 premières de chaque service', () => {
+    const mod = (d: number[], n: number) => ({ i: 6, n, d })
+    // Variantes propres à chaque service (3 portions chacune), distinctes d'un service à l'autre.
+    const own = (k: number, v: number) => {
+      const d = Array(9).fill(0)
+      d[k] = v
+      return d
+    }
+    const shared = [0, 0, 0, 0, 0, 0, 0, 0, 1] // + ¼ citron : sixième dans chaque service (2 portions)
+    const q = [0, 0, 0, 0, 0, 0, 17, 0, 0, 0, 0]
+    const a = service([bon('a', { q, mods: [0, 1, 2, 3, 4].map((k) => mod(own(k, 1), 3)).concat(mod(shared, 2)) })])
+    const b = service([bon('b', { q, mods: [0, 1, 2, 3, 4].map((k) => mod(own(k, 2), 3)).concat(mod(shared, 2)) })])
+    expect(a.mods.find((m) => m.text.includes('¼ citron'))).toEqual({ text: 'Bar · + ¼ citron', n: 2 })
+    const o = overview([a, b], [])
+    expect(o.mods[0]).toEqual({ text: 'Bar · + ¼ citron', n: 4 })
+  })
+
   it('spread : médiane, 90e centile, maximum', () => {
     expect(spread([])).toBeNull()
     expect(spread([4, 2, 10, 6])).toEqual({ n: 4, median: 5, p90: 10, max: 10 })
@@ -102,7 +158,11 @@ describe('statistiques', () => {
     expect(o.byWeekday[5]).toBe(60) // samedi
     expect(o.byWeekday[6]).toBe(60) // dimanche
     expect(o.best!.covers).toBe(80)
-    expect(forecast([2.5, 0, 1], 100)).toEqual([25, 0, 10])
-    expect(forecast([0.33], 10)).toEqual([1])
+    expect(forecast([25, 0, 10], 100, 100)).toEqual([25, 0, 10])
+    expect(forecast([1], 30, 10)).toEqual([1]) // arrondi au-dessus
+    // Revue Codex : 5 portions pour 11 couverts → 5 pour 11, pas 6 (arrondi flottant).
+    expect(forecast([5], 11, 11)).toEqual([5])
+    expect(forecast([7, 3], 0, 50)).toEqual([0, 0]) // aucun couvert : rien à conseiller
+    expect(forecast(o.used, o.covers, 180)).toEqual(o.used.map((u) => Math.ceil((u * 180) / 180)))
   })
 })

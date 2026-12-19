@@ -25,7 +25,7 @@ test('clore le service : historique, statistiques, export, conservé après rech
   await expect(d).toContainText('1 bon envoyé · 4 couverts')
   await expect(d.getByRole('alert')).toContainText('1 bon pas encore envoyé')
   await d.locator('#next-date').fill('2026-12-20')
-  await d.getByRole('button', { name: 'Soir' }).click()
+  await d.getByRole('button', { name: 'Soir', exact: true }).click()
   await d.getByRole('button', { name: 'Clore et commencer 20/12 Soir' }).click()
   await expect(top(page).getByRole('heading', { name: 'Stock disponible' })).toBeVisible()
   await top(page).getByRole('button', { name: 'Fermer' }).click()
@@ -47,9 +47,19 @@ test('clore le service : historique, statistiques, export, conservé après rech
   await expect(top(page).getByRole('table', { name: 'Prévision' })).toBeVisible()
   if (shots) await page.screenshot({ path: `${shots}/${info.project.name}-stats-historique.png` })
   const download = page.waitForEvent('download')
-  await top(page).getByRole('button', { name: 'Exporter l’historique (fichier)' }).click()
+  // Filtre sur l'autre créneau (le service clos a celui de son ouverture) : l'export prend quand
+  // même tout l'historique, relu au moment du clic.
+  const other = (await page.evaluate(() => new Date().getHours())) < 16 ? 'Soir' : 'Midi'
+  await top(page).getByRole('group', { name: 'Filtres' }).getByRole('button', { name: other, exact: true }).click()
+  await expect(top(page).locator('[data-empty]')).toBeVisible()
+  await top(page).getByRole('button', { name: 'Exporter tout l’historique (fichier)' }).click()
   const file = await download
   expect(file.suggestedFilename()).toMatch(/^chefsync-historique-\d{4}-\d{2}-\d{2}\.json$/)
+  const json = JSON.parse(await (await import('node:fs/promises')).readFile((await file.path())!, 'utf8'))
+  expect(json.services).toHaveLength(1)
+  expect(json.services[0].sent[0].id).toBe('4 int')
+  await expect(top(page).locator('[data-exported]')).toHaveText('1 service exporté, midi et soir, sans filtre.')
+  await top(page).getByRole('button', { name: 'Midi et soir' }).click()
 
   await top(page).locator('[data-record]').first().click()
   await expect(top(page).getByText(/1 bon non envoyé à la clôture/)).toBeVisible()

@@ -37,6 +37,8 @@ export interface Order {
   claimedAt?: number
   /** Départ des entrées signalé (quenelles à enfourner, horodatage ms). */
   entreesAt?: number
+  /** Saisi en direct (réclamé dès la création) ; absent sur les bons d'avant l'historique. */
+  direct?: boolean
 }
 
 export interface SentOrder extends Order {
