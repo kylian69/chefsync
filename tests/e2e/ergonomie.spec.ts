@@ -152,6 +152,14 @@ test('recherche : un numéro vise la table, un mot cherche plats et notes', asyn
   expect(await page.locator('[data-order]').count()).toBeGreaterThan(1)
   await page.getByRole('button', { name: '✕ Effacer' }).click()
   await expect(page.locator('[data-order]')).toHaveCount(25)
+  // Recherche active, puis autre service : la recherche est vidée et fermée.
+  await page.getByRole('button', { name: 'Rechercher un bon' }).click()
+  await page.locator('#find').fill('999')
+  await expect(page.locator('[data-order]')).toHaveCount(0)
+  await page.locator('#find').blur()
+  await page.getByRole('button', { name: 'Coup de feu' }).click()
+  await expect(page.locator('#find')).toHaveCount(0)
+  await expect(page.locator('[data-order]')).toHaveCount(25)
 })
 
 test('doublon de table : refusé, avec « Ouvrir le bon » ou « En faire un bis »', async ({ page }) => {
@@ -167,7 +175,20 @@ test('doublon de table : refusé, avec « Ouvrir le bon » ou « En faire un bis
   await top(page).getByRole('button', { name: 'Choisir les plats →' }).click()
   await expect(top(page).locator('[data-step="2"]')).toContainText('14 bis int')
   await top(page).getByRole('button', { name: '← Table' }).click()
-  await top(page).getByRole('button', { name: 'Bis' }).click()
+  await top(page).getByRole('button', { name: 'Bis', exact: true }).click()
+  // Doublon détecté puis table changée à la main : l'ancien message et « Ouvrir le bon » disparaissent.
+  await top(page).getByRole('button', { name: 'Choisir les plats →' }).click()
+  await expect(top(page).locator('[data-dup]')).toBeVisible()
+  await top(page).getByRole('button', { name: 'Bis', exact: true }).click()
+  await expect(top(page).locator('[data-dup]')).toHaveCount(0)
+  await expect(top(page).getByRole('alert').first()).toHaveText('')
+  await top(page).getByRole('button', { name: 'Bis', exact: true }).click()
+  await top(page).getByRole('button', { name: 'Terrasse' }).click()
+  await top(page).getByRole('button', { name: 'Choisir les plats →' }).click()
+  await expect(top(page).locator('[data-dup]')).toHaveCount(0) // T14 est libre
+  await expect(top(page).locator('[data-step="2"]')).toContainText('T14')
+  await top(page).getByRole('button', { name: '← Table' }).click()
+  await top(page).getByRole('button', { name: 'Intérieur' }).click()
   await top(page).getByRole('button', { name: 'Choisir les plats →' }).click()
   await top(page).getByRole('button', { name: 'Ouvrir le bon 14 int' }).click()
   await expect(top(page).getByRole('heading', { name: 'Modifier le bon' })).toBeVisible()

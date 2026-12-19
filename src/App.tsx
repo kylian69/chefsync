@@ -142,6 +142,9 @@ export function App() {
       ? ' Le service en cours (' + labelText(labelOf(state!)) + ') n’est pas clos : il sera perdu, sans entrer dans l’historique.'
       : ''
     if (!window.confirm(msg + real)) return
+    // Autre service : une recherche en cours masquerait ses bons.
+    setQuery('')
+    setSearching(false)
     dispatch({ type: kind, now: Date.now() })
   }
 

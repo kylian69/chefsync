@@ -43,6 +43,11 @@ export function OrderDialog({
   const [msg, setMsg] = useState('')
   const [minus, setMinus] = useState(false)
   const [dup, setDup] = useState<Order | null>(null)
+  /** Numéro, zone ou bis changé : le doublon détecté et son message ne valent plus. */
+  const clearDup = () => {
+    setDup(null)
+    setMsg('')
+  }
   const set = (patch: Partial<Draft>) => setEditing({ ...editing, draft: { ...draft, ...patch } })
 
   const top = (title: string) => (
@@ -102,11 +107,14 @@ export function OrderDialog({
               value={num}
               onChange={(e) => {
                 setNum(e.target.value)
-                setDup(null)
+                clearDup()
               }}
               onKeyDown={(e) => e.key === 'Enter' && document.getElementById('covers')?.focus()}
             />
-            <button type="button" className="btn min-h-12 flex-1" aria-pressed={draft.bis} onClick={() => set({ bis: !draft.bis })}>
+            <button type="button" className="btn min-h-12 flex-1" aria-pressed={draft.bis} onClick={() => {
+                set({ bis: !draft.bis })
+                clearDup()
+              }}>
               Bis
             </button>
           </div>
@@ -122,7 +130,7 @@ export function OrderDialog({
                 aria-pressed={draft.zone === i}
                 onClick={() => {
                   set({ zone: i as Zone })
-                  setDup(null)
+                  clearDup()
                 }}
               >
                 {z}
@@ -169,8 +177,7 @@ export function OrderDialog({
                 className="btn"
                 onClick={() => {
                   set({ bis: true })
-                  setDup(null)
-                  setMsg('')
+                  clearDup()
                 }}
               >
                 En faire un bis

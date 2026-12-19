@@ -130,6 +130,8 @@ export class ServiceStore {
         const records = this.records
         this.pending = null
         this.records = []
+        // L'état écrit maintenant est plus récent que tout état raté : celui-ci ne doit plus être rejoué.
+        this.failed = null
         try {
           this.rev = await this.io.save(s, this.undoStack, this.rev, records)
           this.failed = null
@@ -159,7 +161,9 @@ export class ServiceStore {
   /** Retente la dernière écriture ratée (automatiquement après RETRY_MS, ou à la demande). */
   retrySave = async (): Promise<void> => {
     clearTimeout(this.timer)
-    if (this.failed && !this.pending && !this.snap.stale) {
+    // Jamais pendant une écriture : elle porte un état plus récent, et programme sa propre
+    // nouvelle tentative si elle échoue. Rejouer l'ancien état annulerait un envoi.
+    if (this.failed && !this.pending && !this.writing && !this.snap.stale) {
       this.queue(this.failed)
       this.failed = null
     }
