@@ -111,8 +111,11 @@ Les deux agents lisent et écrivent dans le cerveau, en suivant ses règles (out
 
 ## Stack
 
-_À définir avec Kylian (première étape de `PLAN.md`)._
+Validée par Kylian le 2026-12-18 : React 19, TypeScript, Tailwind CSS 4, Vite ; données métier dans IndexedDB (`idb`) ; PWA installable et hors ligne (`vite-plugin-pwa`, mise à jour jamais automatique) ; nginx en conteneur Docker, accès par tunnel Cloudflare protégé par Access. Un seul utilisateur en V1, synchronisation plus tard.
+
+- `src/domain/` : carte, calculs et transitions purs (portés de la maquette V4) ; `src/store/` : IndexedDB ; `src/ui/` : interface.
+- `reference/v4/` : maquette V4 de référence (périmètre figé), à ne pas modifier.
 
 ## Commandes
 
-_À compléter quand la stack sera choisie : installation, tests, lint, build._
+`npm ci` · `npm run dev` · `npm run build` · `npm test` (unitaires) · `npm run test:v4` · `npx playwright test` (fonctionnels, sur le build). Déploiement, retour arrière et repli : `docs/EXPLOITATION.md`.
