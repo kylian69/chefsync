@@ -56,6 +56,10 @@ export interface Summary {
   plates: number
   unsent: number
   dishes: number[]
+  /** Plats spéciaux envoyés, par nom (assiettes). */
+  specials: { name: string; n: number }[]
+  /** Groupes envoyés. */
+  groups: number
   /** Bons et couverts par zone (intérieur, véranda, terrasse). */
   zones: { orders: number; covers: number }[]
   vip: number
@@ -89,8 +93,10 @@ export function summarize(d: ServiceData): Summary {
   const zones = [0, 1, 2].map(() => ({ orders: 0, covers: 0 }))
   const used = zeros(9)
   const mods = new Map<string, number>()
+  const specials = new Map<string, number>()
   let modified = 0
   for (const o of sent) {
+    for (const sp of o.specials ?? []) specials.set(sp.name, (specials.get(sp.name) ?? 0) + sp.n)
     o.q.forEach((n, i) => (dishes[i] += n))
     zones[o.zone].orders++
     zones[o.zone].covers += o.covers
@@ -108,8 +114,9 @@ export function summarize(d: ServiceData): Summary {
   const claimed = sent.filter((o) => o.claimedAt !== undefined)
   const passe = claimed.map((o) => ({ id: o.id, minutes: minutes(o.claimedAt!, o.sentAt) }))
   // Bons saisis en direct exclus : aucune attente. Bons d'avant ce marquage : moins de 30 s = direct.
+  // Groupes exclus aussi : saisis avant le service, leur attente ne dit rien du rythme.
   const waited = claimed
-    .filter((o) => o.direct !== true)
+    .filter((o) => o.direct !== true && !o.group)
     .map((o) => ({ o, m: minutes(o.createdAt, o.claimedAt!) }))
     .filter(({ o, m }) => o.direct === false || m >= 0.5)
     .map(({ m }) => m)
@@ -135,9 +142,11 @@ export function summarize(d: ServiceData): Summary {
     serviceId: d.serviceId,
     covers: sum(sent.map((o) => o.covers)),
     orders: sent.length,
-    plates: sum(dishes),
+    plates: sum(dishes) + sum([...specials.values()]),
     unsent: d.unsent.length,
     dishes,
+    specials: ranked(specials).map(({ text, n }) => ({ name: text, n })),
+    groups: sent.filter((o) => o.group).length,
     zones,
     vip: sent.filter((o) => o.vip).length,
     first,
@@ -182,6 +191,7 @@ export interface Overview {
   /** Couverts moyens par jour de la semaine (lundi = 0), null sans service. */
   byWeekday: (number | null)[]
   dishes: number[]
+  specials: { name: string; n: number }[]
   /** Garnitures consommées (total) et pour 10 couverts (affichage). */
   used: number[]
   per10: number[]
@@ -198,6 +208,8 @@ export function overview(list: Summary[], data: ServiceData[]): Overview {
   list.forEach((s) => s.used.forEach((v, j) => (used[j] += v)))
   const dishes = zeros(11)
   list.forEach((s) => s.dishes.forEach((v, i) => (dishes[i] += v)))
+  const specials = new Map<string, number>()
+  list.forEach((s) => s.specials.forEach((x) => specials.set(x.name, (specials.get(x.name) ?? 0) + x.n)))
   const days: number[][] = Array.from({ length: 7 }, () => [])
   list.forEach((s) => days[weekday(s.label.date)].push(s.covers))
   const mods = new Map<string, number>()
@@ -213,6 +225,7 @@ export function overview(list: Summary[], data: ServiceData[]): Overview {
     avgSoir: mean(list.filter((s) => s.label.slot === 'soir').map((s) => s.covers)),
     byWeekday: days.map(mean),
     dishes,
+    specials: ranked(specials).map(({ text, n }) => ({ name: text, n })),
     used,
     per10: used.map((u) => (covers ? (u * 10) / covers : 0)),
     passe: spread(passe),

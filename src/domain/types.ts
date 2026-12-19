@@ -10,6 +10,24 @@ export interface Mod {
 
 export type Zone = 0 | 1 | 2
 
+/** Plat spécial (menu de groupe) : nom libre et garnitures par assiette (9 valeurs). */
+export interface SpecialDish {
+  sid: string
+  name: string
+  sides: number[]
+}
+
+/** Ligne de plat spécial sur un bon : `n` assiettes. */
+export interface Special extends SpecialDish {
+  n: number
+}
+
+/** Groupe saisi avant le service : nom (aussi identifiant du bon) et heure prévue « HH:MM ». */
+export interface GroupInfo {
+  name: string
+  at?: string
+}
+
 export interface Order {
   /** Identifiant interne stable (les actions visent toujours un uid, jamais une position). */
   uid: string
@@ -39,6 +57,10 @@ export interface Order {
   entreesAt?: number
   /** Saisi en direct (réclamé dès la création) ; absent sur les bons d'avant l'historique. */
   direct?: boolean
+  /** Groupe : section à part tant qu'il n'est pas réclamé. */
+  group?: GroupInfo
+  /** Plats spéciaux (menus de groupe), en plus des plats de la carte. */
+  specials?: Special[]
 }
 
 export interface SentOrder extends Order {

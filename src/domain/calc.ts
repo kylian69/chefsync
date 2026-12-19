@@ -12,10 +12,11 @@ export function needs(q: readonly number[]): number[] {
   return a
 }
 
-/** Besoins effectifs d'un bon : recette, variantes d'assiettes et supplément de table. */
-export function cost(o: Pick<Order, 'q' | 'mods' | 'extra'>): number[] {
+/** Besoins effectifs d'un bon : recette, variantes d'assiettes, plats spéciaux et supplément de table. */
+export function cost(o: Pick<Order, 'q' | 'mods' | 'extra' | 'specials'>): number[] {
   const a = needs(o.q)
   for (const m of o.mods ?? []) m.d.forEach((v, j) => (a[j] += v * m.n))
+  for (const s of o.specials ?? []) s.sides.forEach((v, j) => (a[j] += v * s.n))
   return a.map((v, j) => v + (o.extra?.[j] ?? 0))
 }
 
@@ -43,12 +44,26 @@ export function portions(o: Pick<Order, 'q' | 'mods'>): Mod[] {
   return rows
 }
 
-export function summaryText(o: Pick<Order, 'q' | 'mods' | 'extra'>): string {
+export function summaryText(o: Pick<Order, 'q' | 'mods' | 'extra' | 'specials'>): string {
   return (
     portions(o)
       .map((m) => DISHES[m.i] + ' ' + describe(m.d))
+      .concat((o.specials ?? []).map((s) => s.name))
       .join(' ') + (o.extra ? ' ' + describe(o.extra) : '')
   )
+}
+
+/** Garnitures d'une assiette de plat spécial : « Gratin · 2 × Légumes ». */
+export function sidesText(sides: readonly number[]): string {
+  return sides
+    .map((v, j) => (v > 0 ? (v > 1 ? v + ' × ' : '') + SHORT[j] : ''))
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** Assiettes d'un bon : plats de la carte et plats spéciaux. */
+export function plates(o: Pick<Order, 'q' | 'specials'>): number {
+  return sum(o.q) + sum((o.specials ?? []).map((s) => s.n))
 }
 
 export function signed(n: number): string {
@@ -80,6 +95,8 @@ export interface Totals {
   total: number[]
   /** Garnitures des bons réclamés. */
   req: number[]
+  /** Plats spéciaux par nom : total et réclamés. */
+  specials: { name: string; n: number; called: number }[]
 }
 
 export function totals(orders: readonly Order[]): Totals {
@@ -87,7 +104,14 @@ export function totals(orders: readonly Order[]): Totals {
   const called = zeros(11)
   const total = zeros(9)
   const req = zeros(9)
+  const specials = new Map<string, { name: string; n: number; called: number }>()
   for (const o of orders) {
+    for (const sp of o.specials ?? []) {
+      const row = specials.get(sp.name) ?? { name: sp.name, n: 0, called: 0 }
+      row.n += sp.n
+      if (o.call) row.called += sp.n
+      specials.set(sp.name, row)
+    }
     o.q.forEach((n, j) => {
       all[j] += n
       if (o.call) called[j] += n
@@ -97,7 +121,7 @@ export function totals(orders: readonly Order[]): Totals {
       if (o.call) req[j] += v
     })
   }
-  return { all, called, total, req }
+  return { all, called, total, req, specials: [...specials.values()] }
 }
 
 /** Écart signé par garniture : stock restant − besoins de tous les bons actifs. */
@@ -107,7 +131,7 @@ export function gaps(stock: readonly number[], orders: readonly Order[]): number
 }
 
 /** Stock après envoi d'un bon : composition effective déduite, plancher zéro. */
-export function consume(stock: readonly number[], o: Pick<Order, 'q' | 'mods' | 'extra'>): number[] {
+export function consume(stock: readonly number[], o: Pick<Order, 'q' | 'mods' | 'extra' | 'specials'>): number[] {
   const used = cost(o)
   return stock.map((x, j) => Math.max(0, x - used[j]))
 }
@@ -209,5 +233,24 @@ export function findOrder(o: Order, term: string): boolean {
 }
 
 export function matches(o: Order, term: string): boolean {
-  return clean(o.id + ' ' + summaryText(o) + ' ' + o.note + (o.vip ? ' VIP' : '')).includes(clean(term))
+  return clean(o.id + ' ' + summaryText(o) + ' ' + o.note + (o.vip ? ' VIP' : '') + (o.group ? ' groupe' : '')).includes(clean(term))
+}
+
+/**
+ * Colonne « Réclamés » : du plus anciennement réclamé au plus récent (bons d'avant
+ * l'heure de réclamation : heure de saisie). Tri stable : à égalité, ordre de saisie.
+ */
+export function byClaim(orders: readonly Order[]): Order[] {
+  return orders
+    .map((o, k) => ({ o, k, t: o.claimedAt ?? o.createdAt }))
+    .sort((a, b) => a.t - b.t || a.k - b.k)
+    .map((x) => x.o)
+}
+
+/** Section « Groupes » : par heure prévue (sans heure : à la fin), puis ordre de saisie. */
+export function byGroupTime(orders: readonly Order[]): Order[] {
+  return orders
+    .map((o, k) => ({ o, k, t: o.group?.at || '99:99' }))
+    .sort((a, b) => a.t.localeCompare(b.t) || a.k - b.k)
+    .map((x) => x.o)
 }

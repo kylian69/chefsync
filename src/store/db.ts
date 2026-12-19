@@ -2,7 +2,7 @@
 // Chaque état est écrit en UNE transaction sur tous les magasins : un envoi (retrait du
 // bon, consommation du stock, ajout à l'historique) est donc enregistré entièrement ou pas du tout.
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { Order, SentOrder, ServiceRecord, ServiceState, Slot } from '../domain/types'
+import type { Order, SentOrder, ServiceRecord, ServiceState, Slot, SpecialDish } from '../domain/types'
 
 export const DB_NAME = 'chefsync'
 const VERSION = 1
@@ -40,7 +40,8 @@ interface Schema extends DBSchema {
   // tout dans le même magasin, sans changer la version de la base (aucune migration).
   // 'label:<id>' : date, créneau et stock de départ du service, à part : 404b674 réécrit
   // 'service' sans ces champs (retour arrière) mais ne touche pas cette clé.
-  meta: { key: string; value: Meta | string[] | ServiceRecord | Extra }
+  // 'specials' : plats spéciaux enregistrés (menus de groupe), gardés d'un service à l'autre.
+  meta: { key: string; value: Meta | string[] | ServiceRecord | Extra | SpecialDish[] }
 }
 
 /** Champs ajoutés par l'historique, gardés aussi hors de 'service' (voir Schema). */
@@ -171,6 +172,19 @@ export async function listRecords(): Promise<ServiceRecord[]> {
 export async function removeRecord(serviceId: string): Promise<void> {
   const d = await db()
   await d.delete('meta', ARCHIVE + serviceId)
+}
+
+/** Plats spéciaux enregistrés, par nom. */
+export async function listSpecials(): Promise<SpecialDish[]> {
+  const d = await db()
+  const all = ((await d.get('meta', 'specials')) as SpecialDish[] | undefined) ?? []
+  return all.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+}
+
+/** Remplace la liste des plats spéciaux enregistrés (indépendante du service en cours). */
+export async function saveSpecials(list: SpecialDish[]): Promise<void> {
+  const d = await db()
+  await d.put('meta', list, 'specials')
 }
 
 /** Pour les tests : referme et oublie la connexion. */
