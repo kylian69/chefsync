@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
-import { byClaim, byGroupTime, consume, cost, findOrder, plates, sidesText, totals } from '../../src/domain/calc'
+import { byClaim, byGroupTime, consume, cost, findOrder, plates, sidesText, specialText, summaryText, totals } from '../../src/domain/calc'
 import { prepareCommit, reduce } from '../../src/domain/service'
 import { rush } from '../../src/domain/rush'
 import { summarize } from '../../src/domain/stats'
@@ -29,6 +29,29 @@ describe('groupes et plats spéciaux', () => {
     expect(t.specials).toEqual([{ name: 'Suprême de pintade', n: 12, called: 0 }])
     expect(consume(Array(9).fill(15), g)).toEqual([3, 15, 7, 3, 15, 15, 15, 15, 15])
     expect(sidesText(pintade.sides)).toBe('Gratin · Légumes')
+  })
+
+  it('les garnitures propres aux plats spéciaux sont comptées par assiette, hors stock et hors écarts', () => {
+    const celeri = { sid: 'c', name: 'Joue de bœuf', sides: [1, 0, 0, 0, 0, 0, 0, 0, 0], own: ['Purée de céleri'] }
+    const g = group({ specials: [{ ...pintade, n: 12, own: ['Purée de céleri', 'Chips de panais'] }, { ...celeri, n: 5 }] })
+    const h = { ...group({ specials: [{ ...celeri, n: 3 }] }), uid: 'h', id: 'Séminaire', call: true }
+    expect(cost(g)).toEqual([17, 0, 8, 12, 0, 0, 0, 0, 0]) // stock du poste seulement
+    const t = totals([g, h])
+    expect(t.own).toEqual([
+      { name: 'Purée de céleri', n: 20, called: 3 },
+      { name: 'Chips de panais', n: 12, called: 0 },
+    ])
+    expect(t.total).toEqual([20, 0, 16, 12, 0, 0, 0, 0, 0]) // 2 × 8 quenelles
+    expect(specialText(g.specials![0])).toBe('Gratin · Légumes · Purée de céleri · Chips de panais')
+    expect(specialText(pintade)).toBe('Gratin · Légumes')
+    expect(summaryText(g)).toContain('Purée de céleri') // recherche
+    expect(totals([group()]).own).toEqual([])
+  })
+
+  it('garnitures des plats spéciaux enregistrées d’un service à l’autre', async () => {
+    expect(await db.listSpecialSides()).toEqual([])
+    await db.saveSpecialSides(['Purée de céleri', 'Chips de panais'])
+    expect(await db.listSpecialSides()).toEqual(['Chips de panais', 'Purée de céleri'])
   })
 
   it('un groupe suit le service : en attente dans sa section, réclamé, puis envoyé en une fois', () => {

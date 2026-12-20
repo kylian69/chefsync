@@ -36,10 +36,18 @@ test('groupe : saisi avant le service, compté dans les écarts, réclamé puis 
   await d.locator('#sname').fill('Suprême de pintade')
   await d.getByRole('button', { name: 'Gratins : 1 de plus' }).click()
   await d.getByRole('button', { name: 'Légumes : 1 de plus', exact: true }).click()
+  // Garniture propre aux plats spéciaux : une garniture du poste est refusée, une nouvelle est cochée.
+  await d.locator('#sgname').fill('gratins')
+  await d.getByRole('button', { name: '＋ Garniture' }).click()
+  await expect(d.getByRole('alert')).toContainText('est une garniture du poste')
+  await d.locator('#sgname').fill('Purée de céleri')
+  await d.locator('#sgname').press('Enter')
+  await expect(d.getByRole('button', { name: 'Purée de céleri', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await d.getByRole('button', { name: 'Enregistrer et ajouter' }).click()
   await expect(d.locator('[data-special-row="Suprême de pintade"] input')).toHaveValue('12') // couverts restants
   await expect(d.locator('#gtot')).toContainText('20 assiettes / 20 couverts')
   await expect(d.locator('#gtot')).toContainText('12 Gratin · 8 Riz quenelle · 12 Légumes')
+  await expect(d.locator('#gtot')).toContainText('Garnitures des plats spéciaux : 12 Purée de céleri')
   if (shots) await page.screenshot({ path: `${shots}/${info.project.name}-groupe-saisie.png` })
   await d.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   await expect(page.locator('dialog[open]')).toHaveCount(0)
@@ -49,6 +57,11 @@ test('groupe : saisi avant le service, compté dans les écarts, réclamé puis 
   const g = page.locator('[data-lane="groupes"] [data-order="Anniversaire Durand"]')
   await expect(g).toContainText('Groupe · prévu 20:30')
   await expect(g.locator('[data-special="Suprême de pintade"]')).toContainText('12 × Suprême de pintade')
+  await expect(g.locator('[data-special="Suprême de pintade"]')).toContainText('Gratin · Légumes · Purée de céleri')
+  // Comptée à part, sans stock ni écart.
+  await expect(page.locator('[data-table="Garnitures des plats spéciaux"] tbody')).toContainText('Purée de céleri')
+  await expect(page.locator('[data-table="Garnitures des plats spéciaux"] tbody td').nth(3)).toHaveText('12')
+  await expect(page.locator('[data-table="Garnitures"]')).not.toContainText('Purée de céleri')
   await expect(page.locator('[data-lane="attente"] [data-order]')).toHaveCount(0)
   expect(await sideRow(page, 'Gratins')).toEqual(['12', '0', '12', '30', '+18'])
   await expect(page.locator('[data-table="Plats à envoyer"]')).toContainText('Suprême de pintade')
@@ -79,7 +92,11 @@ test('groupe : saisi avant le service, compté dans les écarts, réclamé puis 
   await page.getByRole('contentinfo').getByRole('button', { name: '＋ Groupe' }).click()
   await top(page).getByRole('button', { name: '＋ Plat spécial' }).click()
   await top(page).getByRole('button', { name: 'Suprême de pintade', exact: true }).click()
-  await expect(top(page).locator('[data-special-row="Suprême de pintade"]')).toBeVisible()
+  await expect(top(page).locator('[data-special-row="Suprême de pintade"]')).toContainText('Purée de céleri')
+  // Garniture enregistrée : proposée à la création d'un autre plat spécial, décochée.
+  await top(page).getByRole('button', { name: '＋ Plat spécial' }).click()
+  await top(page).getByRole('button', { name: 'Nouveau plat spécial…' }).click()
+  await expect(top(page).getByRole('button', { name: 'Purée de céleri', exact: true })).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('groupe : nom obligatoire et unique, modification depuis le bon', async ({ page }) => {

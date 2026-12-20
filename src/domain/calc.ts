@@ -1,6 +1,6 @@
 // Calculs du poste chaud, portés à l'identique de la V4.
 import { DISHES, RECIPES, SHORT } from './catalog'
-import type { Delta, Mod, Order, Zone } from './types'
+import type { Delta, Mod, Order, SpecialDish, Zone } from './types'
 
 export const zeros = (n: number): number[] => Array(n).fill(0)
 export const sum = (a: readonly number[]): number => a.reduce((x, y) => x + y, 0)
@@ -48,7 +48,7 @@ export function summaryText(o: Pick<Order, 'q' | 'mods' | 'extra' | 'specials'>)
   return (
     portions(o)
       .map((m) => DISHES[m.i] + ' ' + describe(m.d))
-      .concat((o.specials ?? []).map((s) => s.name))
+      .concat((o.specials ?? []).flatMap((s) => [s.name, ...(s.own ?? [])]))
       .join(' ') + (o.extra ? ' ' + describe(o.extra) : '')
   )
 }
@@ -59,6 +59,11 @@ export function sidesText(sides: readonly number[]): string {
     .map((v, j) => (v > 0 ? (v > 1 ? v + ' × ' : '') + SHORT[j] : ''))
     .filter(Boolean)
     .join(' · ')
+}
+
+/** Garnitures d'un plat spécial : celles du poste puis les siennes (« Gratin · Purée de céleri »). */
+export function specialText(sp: Pick<SpecialDish, 'sides' | 'own'>): string {
+  return [sidesText(sp.sides), ...(sp.own ?? [])].filter(Boolean).join(' · ')
 }
 
 /** Assiettes d'un bon : plats de la carte et plats spéciaux. */
@@ -97,6 +102,8 @@ export interface Totals {
   req: number[]
   /** Plats spéciaux par nom : total et réclamés. */
   specials: { name: string; n: number; called: number }[]
+  /** Garnitures propres aux plats spéciaux (hors stock), par nom : total et réclamés. */
+  own: { name: string; n: number; called: number }[]
 }
 
 export function totals(orders: readonly Order[]): Totals {
@@ -105,12 +112,18 @@ export function totals(orders: readonly Order[]): Totals {
   const total = zeros(9)
   const req = zeros(9)
   const specials = new Map<string, { name: string; n: number; called: number }>()
+  const own = new Map<string, { name: string; n: number; called: number }>()
+  const add = (m: typeof own, name: string, n: number, call: boolean) => {
+    const key = name.toLowerCase()
+    const row = m.get(key) ?? { name, n: 0, called: 0 }
+    row.n += n
+    if (call) row.called += n
+    m.set(key, row)
+  }
   for (const o of orders) {
     for (const sp of o.specials ?? []) {
-      const row = specials.get(sp.name) ?? { name: sp.name, n: 0, called: 0 }
-      row.n += sp.n
-      if (o.call) row.called += sp.n
-      specials.set(sp.name, row)
+      add(specials, sp.name, sp.n, o.call)
+      for (const g of sp.own ?? []) add(own, g, sp.n, o.call)
     }
     o.q.forEach((n, j) => {
       all[j] += n
@@ -121,7 +134,7 @@ export function totals(orders: readonly Order[]): Totals {
       if (o.call) req[j] += v
     })
   }
-  return { all, called, total, req, specials: [...specials.values()] }
+  return { all, called, total, req, specials: [...specials.values()], own: [...own.values()] }
 }
 
 /** Écart signé par garniture : stock restant − besoins de tous les bons actifs. */

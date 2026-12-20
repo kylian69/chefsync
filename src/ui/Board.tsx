@@ -252,6 +252,14 @@ export function Tables({ state, t }: { state: ServiceState; t: Totals }) {
     <div className="grid grid-cols-[1.28fr_1fr] gap-2.5 max-[870px]:block">
       <div>
         <Table title="Garnitures" labels={SIDES} a={t.total} r={t.req} stock={state.stock} />
+        {t.own.some((x) => x.n > 0) && (
+          <Table
+            title="Garnitures des plats spéciaux"
+            labels={t.own.map((x) => x.name)}
+            a={t.own.map((x) => x.n)}
+            r={t.own.map((x) => x.called)}
+          />
+        )}
       </div>
       <div>
         <Table

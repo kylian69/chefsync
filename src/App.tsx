@@ -10,7 +10,7 @@ import { Groups, LastSent, Lanes, Tables, Tiles, type CardActions } from './ui/B
 import { Dialog, shield } from './ui/common'
 import { CustomDialog } from './ui/CustomDialog'
 import { GroupDialog } from './ui/GroupDialog'
-import { listSpecials, saveSpecials } from './store/db'
+import { listSpecialSides, listSpecials, saveSpecialSides, saveSpecials } from './store/db'
 import { OrderDialog, type Draft, type OrderEditing } from './ui/OrderDialog'
 import { CloseDialog, StatsDialog } from './ui/Services'
 import { HistoryDialog, StockDialog } from './ui/StockHistory'
@@ -32,6 +32,7 @@ export function App() {
   const [editKey, setEditKey] = useState(0)
   const [group, setGroup] = useState<{ original?: Order; key: number } | null>(null)
   const [catalog, setCatalog] = useState<SpecialDish[]>([])
+  const [ownSides, setOwnSides] = useState<string[]>([])
   const [custom, setCustom] = useState<CustomTarget | null>(null)
   const [customKey, setCustomKey] = useState(0)
   const [now, setNow] = useState(() => Date.now())
@@ -50,6 +51,7 @@ export function App() {
   // Plats spéciaux enregistrés (menus de groupe), hors du service.
   useEffect(() => {
     listSpecials().then(setCatalog, () => undefined)
+    listSpecialSides().then(setOwnSides, () => undefined)
   }, [])
   // Champ de recherche affiché : il prend le focus (clavier déjà ouvert par le champ relais).
   useEffect(() => {
@@ -130,6 +132,11 @@ export function App() {
   function saveCatalog(list: SpecialDish[]) {
     setCatalog(list)
     saveSpecials(list).catch(() => window.alert('Plat spécial non enregistré pour les prochains services. Il reste sur ce groupe.'))
+  }
+
+  function saveOwnSides(list: string[]) {
+    setOwnSides(list)
+    saveSpecialSides(list).catch(() => window.alert('Garniture non enregistrée pour les prochains services. Elle reste sur ce plat.'))
   }
 
   const act: CardActions = {
@@ -432,6 +439,8 @@ export function App() {
             orders={state.orders}
             catalog={catalog}
             onCatalog={saveCatalog}
+            ownSides={ownSides}
+            onOwnSides={saveOwnSides}
             onCommit={commitGroup}
             onRemove={removeOrder}
             onClose={close}

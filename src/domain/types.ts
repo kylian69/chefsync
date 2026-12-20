@@ -10,11 +10,13 @@ export interface Mod {
 
 export type Zone = 0 | 1 | 2
 
-/** Plat spécial (menu de groupe) : nom libre et garnitures par assiette (9 valeurs). */
+/** Plat spécial (menu de groupe) : nom libre et garnitures par assiette (9 valeurs, comptées
+ * dans les écarts), plus des garnitures propres aux plats spéciaux, hors stock (une portion par assiette). */
 export interface SpecialDish {
   sid: string
   name: string
   sides: number[]
+  own?: string[]
 }
 
 /** Ligne de plat spécial sur un bon : `n` assiettes. */

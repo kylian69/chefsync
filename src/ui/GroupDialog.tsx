@@ -2,7 +2,7 @@
 // et plats spéciaux (menus de groupe) dont on choisit les garnitures.
 import { useState } from 'react'
 import { COOKINGS, DISH_COLORS, DISHES, FIRST_TRUFFEE, SHORT, SIDES, ZONES } from '../domain/catalog'
-import { cost, plates, sidesText, sum, zeros } from '../domain/calc'
+import { cost, plates, specialText, sum, zeros } from '../domain/calc'
 import { uid } from '../domain/service'
 import type { Order, Special, SpecialDish, Zone } from '../domain/types'
 import { cx, SPECIAL_COLOR } from './common'
@@ -75,6 +75,8 @@ export function GroupDialog({
   orders,
   catalog,
   onCatalog,
+  ownSides = [],
+  onOwnSides = () => undefined,
   onCommit,
   onRemove,
   onClose,
@@ -83,6 +85,9 @@ export function GroupDialog({
   orders: Order[]
   catalog: SpecialDish[]
   onCatalog: (list: SpecialDish[]) => void
+  /** Garnitures propres aux plats spéciaux enregistrées (hors stock). */
+  ownSides?: string[]
+  onOwnSides?: (list: string[]) => void
   onCommit: (o: Order) => void
   onRemove: (o: Order) => void
   onClose: () => void
@@ -95,6 +100,8 @@ export function GroupDialog({
   const [creating, setCreating] = useState(false)
   const [sname, setSname] = useState('')
   const [sides, setSides] = useState(() => zeros(9))
+  const [own, setOwn] = useState<string[]>([])
+  const [ownName, setOwnName] = useState('')
 
   const set = (patch: Partial<Order>) => {
     setD({ ...d, ...patch })
@@ -118,7 +125,10 @@ export function GroupDialog({
   function addSpecial(dish: SpecialDish) {
     const n = Math.max(1, d.covers - count)
     const same = specials.find((s) => s.sid === dish.sid)
-    const next: Special[] = same ? specials.map((s) => (s.sid === dish.sid ? { ...s, n: s.n + n } : s)) : [...specials, { ...dish, sides: dish.sides.slice(), n }]
+    const copy: Special = { ...dish, sides: dish.sides.slice(), n }
+    if (dish.own?.length) copy.own = dish.own.slice()
+    else delete copy.own
+    const next: Special[] = same ? specials.map((s) => (s.sid === dish.sid ? { ...s, n: s.n + n } : s)) : [...specials, copy]
     set({ specials: next })
     setPicking(false)
   }
@@ -128,12 +138,36 @@ export function GroupDialog({
     if (!n) return setMsg('Donne un nom au plat spécial.')
     if (DISHES.some((x) => x.toLowerCase() === n.toLowerCase())) return setMsg('« ' + n + ' » est déjà un plat de la carte : l’ajouter dans les plats de la carte.')
     const existing = catalog.find((c) => c.name.toLowerCase() === n.toLowerCase())
-    const dish: SpecialDish = existing ?? { sid: uid(), name: n, sides: sides.slice() }
+    const dish: SpecialDish = existing ?? { sid: uid(), name: n, sides: sides.slice(), ...(own.length ? { own: own.slice() } : {}) }
     if (!existing) onCatalog([...catalog, dish])
     addSpecial(dish)
     setCreating(false)
     setSname('')
     setSides(zeros(9))
+    setOwn([])
+    setOwnName('')
+  }
+
+  const toggleOwn = (g: string) => setOwn(own.includes(g) ? own.filter((x) => x !== g) : [...own, g])
+
+  /** Nouvelle garniture propre aux plats spéciaux : enregistrée et cochée. */
+  function addOwn() {
+    const n = ownName.trim()
+    if (!n) return setMsg('Donne un nom à la garniture.')
+    const usual = SIDES.find((x) => x.toLowerCase() === n.toLowerCase())
+    if (usual) return setMsg('« ' + usual + ' » est une garniture du poste : la compter avec ses boutons − / +, elle entre dans les écarts.')
+    const saved = ownSides.find((x) => x.toLowerCase() === n.toLowerCase())
+    if (!saved) onOwnSides([...ownSides, n])
+    const g = saved ?? n
+    if (!own.includes(g)) setOwn([...own, g])
+    setOwnName('')
+    setMsg('')
+  }
+
+  function forgetOwn(g: string) {
+    if (!window.confirm('Retirer « ' + g + ' » des garnitures enregistrées ? Les plats spéciaux qui l’ont la gardent.')) return
+    onOwnSides(ownSides.filter((x) => x !== g))
+    setOwn(own.filter((x) => x !== g))
   }
 
   function forget(dish: SpecialDish) {
@@ -161,6 +195,12 @@ export function GroupDialog({
   const needText = need
     .map((v, j) => (v ? v + ' ' + SHORT[j] : ''))
     .filter(Boolean)
+    .join(' · ')
+  const ownNeed = new Map<string, number>()
+  for (const s of specials) for (const g of s.own ?? []) ownNeed.set(g, (ownNeed.get(g) ?? 0) + s.n)
+  const ownText = [...ownNeed]
+    .filter(([, v]) => v > 0)
+    .map(([g, v]) => v + ' ' + g)
     .join(' · ')
 
   return (
@@ -225,7 +265,7 @@ export function GroupDialog({
         <div key={s.sid} className="my-1 flex items-center gap-2 border-l-[5px] pl-2" style={{ borderLeftColor: SPECIAL_COLOR }} data-special-row={s.name}>
           <span className="min-w-0 flex-1 text-sm">
             <b>{s.name}</b>
-            <small className="block text-[12px] text-muted">{sidesText(s.sides) || 'Sans garniture comptée'}</small>
+            <small className="block text-[12px] text-muted">{specialText(s) || 'Sans garniture'}</small>
           </span>
           <Stepper id={'gs-' + s.sid} label={s.name} value={s.n} onChange={(v) => setSpecial(s.sid, v)} />
           <button type="button" className="btn min-h-10 w-10 px-0 text-hot" aria-label={'Retirer ' + s.name} onClick={() => removeSpecial(s.sid)}>
@@ -245,7 +285,7 @@ export function GroupDialog({
               <div className="flex flex-wrap gap-1.5">
                 {catalog.map((c) => (
                   <span key={c.sid} className="flex items-stretch">
-                    <button type="button" className="btn rounded-r-none" onClick={() => addSpecial(c)} title={sidesText(c.sides)}>
+                    <button type="button" className="btn rounded-r-none" onClick={() => addSpecial(c)} title={specialText(c)}>
                       {c.name}
                     </button>
                     <button type="button" className="btn rounded-l-none border-l-0 px-2 text-muted" aria-label={'Oublier ' + c.name} onClick={() => forget(c)}>
@@ -288,6 +328,42 @@ export function GroupDialog({
                   </div>
                 ))}
               </div>
+              <p className="mt-3 mb-1 text-[13px] text-muted">Garnitures propres aux plats spéciaux (une par assiette, sans stock) :</p>
+              {ownSides.length > 0 && (
+                <div className="mb-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Garnitures des plats spéciaux">
+                  {ownSides.map((g) => (
+                    <span key={g} className="flex items-stretch">
+                      <button type="button" className="btn rounded-r-none" aria-pressed={own.includes(g)} onClick={() => toggleOwn(g)}>
+                        {g}
+                      </button>
+                      <button type="button" className="btn rounded-l-none border-l-0 px-2 text-muted" aria-label={'Oublier la garniture ' + g} onClick={() => forgetOwn(g)}>
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-1.5">
+                <input
+                  id="sgname"
+                  className="field min-w-0 flex-1"
+                  autoComplete="off"
+                  aria-label="Nouvelle garniture"
+                  placeholder="Ex. Purée de céleri"
+                  maxLength={40}
+                  value={ownName}
+                  onChange={(e) => setOwnName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      addOwn()
+                    }
+                  }}
+                />
+                <button type="button" className="btn" onClick={addOwn}>
+                  ＋ Garniture
+                </button>
+              </div>
               <div className="mt-2 flex gap-1.5">
                 <button type="button" className="btn btn-on" onClick={createSpecial}>
                   Enregistrer et ajouter
@@ -314,6 +390,7 @@ export function GroupDialog({
       >
         {count} assiettes / {d.covers} couverts
         {needText && <small className="block text-[13px] font-normal text-muted">Garnitures : {needText}</small>}
+        {ownText && <small className="block text-[13px] font-normal text-muted">Garnitures des plats spéciaux : {ownText}</small>}
       </div>
       <details className="mt-2" open={!!d.note}>
         <summary className="cursor-pointer py-[9px]">Note</summary>

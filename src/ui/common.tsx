@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { DISH_COLORS, DISHES } from '../domain/catalog'
-import { describe, portions, sidesText } from '../domain/calc'
+import { describe, portions, specialText } from '../domain/calc'
 import type { Order, SentOrder } from '../domain/types'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -147,7 +147,7 @@ export function Lines({
       {(order.specials ?? []).map((sp) => (
         <div key={sp.sid} className="line line-special" style={{ borderLeftColor: SPECIAL_COLOR }} data-special={sp.name}>
           {sp.n} × {sp.name}
-          {sidesText(sp.sides) && <small className="block text-[12px] text-muted">{sidesText(sp.sides)}</small>}
+          {specialText(sp) && <small className="block text-[12px] text-muted">{specialText(sp)}</small>}
         </div>
       ))}
       {(extra || mode === 'draft') &&

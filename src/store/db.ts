@@ -41,6 +41,7 @@ interface Schema extends DBSchema {
   // 'label:<id>' : date, créneau et stock de départ du service, à part : 404b674 réécrit
   // 'service' sans ces champs (retour arrière) mais ne touche pas cette clé.
   // 'specials' : plats spéciaux enregistrés (menus de groupe), gardés d'un service à l'autre.
+  // 'specialSides' : garnitures propres aux plats spéciaux (noms), hors stock, gardées de même.
   meta: { key: string; value: Meta | string[] | ServiceRecord | Extra | SpecialDish[] }
 }
 
@@ -185,6 +186,18 @@ export async function listSpecials(): Promise<SpecialDish[]> {
 export async function saveSpecials(list: SpecialDish[]): Promise<void> {
   const d = await db()
   await d.put('meta', list, 'specials')
+}
+
+/** Garnitures propres aux plats spéciaux, enregistrées pour être réutilisées (hors stock). */
+export async function listSpecialSides(): Promise<string[]> {
+  const d = await db()
+  const all = ((await d.get('meta', 'specialSides')) as string[] | undefined) ?? []
+  return all.slice().sort((a, b) => a.localeCompare(b, 'fr'))
+}
+
+export async function saveSpecialSides(list: string[]): Promise<void> {
+  const d = await db()
+  await d.put('meta', list, 'specialSides')
 }
 
 /** Pour les tests : referme et oublie la connexion. */
