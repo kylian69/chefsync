@@ -17,7 +17,7 @@ import {
 } from '../domain/stats'
 import type { ServiceLabel, ServiceRecord, ServiceState, Slot } from '../domain/types'
 import { listRecords, removeRecord } from '../store/db'
-import { cx, hm, Receipt } from './common'
+import { cx, hm, Receipt, SPECIAL_COLOR } from './common'
 
 // ——— Choix de la date et du créneau ———
 export function LabelPicker({ value, onChange, idPrefix }: { value: ServiceLabel; onChange: (l: ServiceLabel) => void; idPrefix: string }) {
@@ -159,19 +159,20 @@ function spreadText(s: Spread | null): string {
   return 'médiane ' + s.median + ' min · 9 bons sur 10 en ' + s.p90 + ' min ou moins · max ' + s.max + ' min'
 }
 
-function dishRows(dishes: number[]): BarRow[] {
-  const total = sum(dishes)
+function dishRows(dishes: number[], specials: { name: string; n: number }[] = []): BarRow[] {
+  const total = sum(dishes) + sum(specials.map((x) => x.n))
   return dishes
     .map((n, i) => ({ n, i }))
     .filter((d) => d.n > 0)
-    .sort((a, b) => b.n - a.n)
     .map(({ n, i }) => ({
       key: String(i),
       label: i >= FIRST_TRUFFEE ? 'Truffée ' + COOKINGS[i - FIRST_TRUFFEE].toLowerCase() : DISHES[i],
       value: n,
       text: n + ' · ' + pct(n, total),
-      swatch: DISH_COLORS[i],
+      swatch: DISH_COLORS[i] as string,
     }))
+    .concat(specials.map((x) => ({ key: 's:' + x.name, label: x.name, value: x.n, text: x.n + ' · ' + pct(x.n, total), swatch: SPECIAL_COLOR })))
+    .sort((a, b) => b.value - a.value)
 }
 
 function Mods({ list, modified, plates }: { list: { text: string; n: number }[]; modified?: number; plates: number }) {
@@ -249,7 +250,7 @@ function ServiceStats({ s, data }: { s: Summary; data: ServiceData }) {
         </Section>
       )}
       <Section title="Plats envoyés">
-        {s.plates ? <Bars label="Plats envoyés" rows={dishRows(s.dishes)} /> : <p className="my-1 text-sm text-muted">Aucun plat envoyé.</p>}
+        {s.plates ? <Bars label="Plats envoyés" rows={dishRows(s.dishes, s.specials)} /> : <p className="my-1 text-sm text-muted">Aucun plat envoyé.</p>}
       </Section>
       <Section title="Salles">
         <Bars
@@ -257,6 +258,7 @@ function ServiceStats({ s, data }: { s: Summary; data: ServiceData }) {
           rows={s.zones.map((z, i) => ({ key: String(i), label: ZONES[i], value: z.covers, text: z.covers + ' couv. · ' + count(z.orders, 'bon') }))}
         />
         {s.vip > 0 && <p className="mt-2 mb-0 text-sm">★ {s.vip} table{s.vip > 1 ? 's' : ''} VIP</p>}
+        {s.groups > 0 && <p className="mt-1 mb-0 text-sm">{count(s.groups, 'groupe')} envoyé{s.groups > 1 ? 's' : ''}</p>}
       </Section>
       <Section
         title="Garnitures"
@@ -373,7 +375,7 @@ function Overview({ list, data, onOpen }: { list: Summary[]; data: ServiceData[]
         </table>
       </Section>
       <Section title="Plats envoyés">
-        {o.plates ? <Bars label="Plats envoyés" rows={dishRows(o.dishes)} /> : <p className="my-1 text-sm text-muted">Aucun plat envoyé.</p>}
+        {o.plates ? <Bars label="Plats envoyés" rows={dishRows(o.dishes, o.specials)} /> : <p className="my-1 text-sm text-muted">Aucun plat envoyé.</p>}
       </Section>
       <Mods list={o.mods} plates={o.plates} />
     </div>

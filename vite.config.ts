@@ -36,7 +36,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         navigateFallback: '/index.html',
         // /v4/ : maquette de repli, servie telle quelle (jamais remplacée par ChefSync).
-        navigateFallbackDenylist: [/^\/v4\//],
+        // /connexion : passe par le réseau, pour que Cloudflare Access puisse demander la connexion.
+        navigateFallbackDenylist: [/^\/v4\//, /^\/connexion/],
         cleanupOutdatedCaches: true,
       },
     }),

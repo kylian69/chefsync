@@ -2,18 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import { applyCustom, findOrder, sum, totals, zeros } from './domain/calc'
 import { labelOf, labelText } from './domain/label'
 import { prepareCommit, removeMessage, uid, worthKeeping } from './domain/service'
-import type { Order } from './domain/types'
-import { applyUpdate, onUpdateReady } from './pwa'
+import type { Order, SpecialDish } from './domain/types'
+import { applyUpdate, onAccessExpired, onUpdateReady, reconnect } from './pwa'
 import { useService } from './store/useService'
 import { useWakeLock } from './store/useWakeLock'
-import { LastSent, Lanes, Tables, Tiles, type CardActions } from './ui/Board'
+import { Groups, LastSent, Lanes, Tables, Tiles, type CardActions } from './ui/Board'
 import { Dialog, shield } from './ui/common'
 import { CustomDialog } from './ui/CustomDialog'
+import { GroupDialog } from './ui/GroupDialog'
+import { listSpecialSides, listSpecials, saveSpecialSides, saveSpecials } from './store/db'
 import { OrderDialog, type Draft, type OrderEditing } from './ui/OrderDialog'
 import { CloseDialog, StatsDialog } from './ui/Services'
 import { HistoryDialog, StockDialog } from './ui/StockHistory'
 
-type Panel = null | 'order' | 'stock' | 'history' | 'close' | 'stats'
+type Panel = null | 'order' | 'stock' | 'history' | 'close' | 'stats' | 'group'
 interface CustomTarget {
   /** uid du bon actif, ou null pour le brouillon de la fenêtre « bon ». */
   uid: string | null
@@ -28,10 +30,14 @@ export function App() {
   const searchRef = useRef<HTMLInputElement>(null)
   const [editing, setEditing] = useState<OrderEditing | null>(null)
   const [editKey, setEditKey] = useState(0)
+  const [group, setGroup] = useState<{ original?: Order; key: number } | null>(null)
+  const [catalog, setCatalog] = useState<SpecialDish[]>([])
+  const [ownSides, setOwnSides] = useState<string[]>([])
   const [custom, setCustom] = useState<CustomTarget | null>(null)
   const [customKey, setCustomKey] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const [updateReady, setUpdateReady] = useState(false)
+  const [accessExpired, setAccessExpired] = useState(false)
   const askedStock = useRef(false)
   const kbd = useRef<HTMLInputElement>(null)
   const wake = useWakeLock()
@@ -41,6 +47,12 @@ export function App() {
     return () => clearInterval(t)
   }, [])
   useEffect(() => onUpdateReady(setUpdateReady), [])
+  useEffect(() => onAccessExpired(setAccessExpired), [])
+  // Plats spéciaux enregistrés (menus de groupe), hors du service.
+  useEffect(() => {
+    listSpecials().then(setCatalog, () => undefined)
+    listSpecialSides().then(setOwnSides, () => undefined)
+  }, [])
   // Champ de recherche affiché : il prend le focus (clavier déjà ouvert par le champ relais).
   useEffect(() => {
     if (searching) searchRef.current?.focus()
@@ -105,8 +117,30 @@ export function App() {
     })
   }
 
+  const openGroup = (original?: Order) => {
+    setGroup((g) => ({ original, key: (g?.key ?? 0) + 1 }))
+    setPanel('group')
+  }
+  function commitGroup(order: Order) {
+    const original = group?.original && state!.orders.find((o) => o.uid === order.uid)
+    // Un groupe déjà réclamé le reste ; sinon il attend dans sa section.
+    const p = prepareCommit(order, original || undefined, original ? original.call : false)
+    if (p.warning && !window.confirm(p.warning + ' Continuer ?')) return
+    dispatch({ type: 'saveOrder', order: p.order })
+    close()
+  }
+  function saveCatalog(list: SpecialDish[]) {
+    setCatalog(list)
+    saveSpecials(list).catch(() => window.alert('Plat spécial non enregistré pour les prochains services. Il reste sur ce groupe.'))
+  }
+
+  function saveOwnSides(list: string[]) {
+    setOwnSides(list)
+    saveSpecialSides(list).catch(() => window.alert('Garniture non enregistrée pour les prochains services. Elle reste sur ce plat.'))
+  }
+
   const act: CardActions = {
-    edit: (o) => openOrder(structuredClone(o), o),
+    edit: (o) => (o.group ? openGroup(o) : openOrder(structuredClone(o), o)),
     custom: (o, rowIndex) => {
       setCustom({ uid: o.uid, rowIndex })
       setCustomKey((k) => k + 1)
@@ -160,7 +194,7 @@ export function App() {
       {state.orders.length} tables · {covers} couverts
       <span className="max-[559px]:hidden">
         {' · '}
-        {sum(t.all)} plats · {sum(t.called)} réclamés
+        {sum(t.all) + sum(t.specials.map((x) => x.n))} plats · {sum(t.called) + sum(t.specials.map((x) => x.called))} réclamés
       </span>
     </>
   )
@@ -298,6 +332,7 @@ export function App() {
             {shown.length} bon{shown.length > 1 ? 's' : ''} sur {state.orders.length} pour « {query.trim()} »
           </p>
         )}
+        <Groups orders={shown} now={now} act={act} onNew={() => openGroup()} />
         <Lanes orders={shown} now={now} act={act} />
         <Tables state={state} t={t} />
       </main>
@@ -315,12 +350,29 @@ export function App() {
         <button type="button" className="btn" onClick={() => reset('rush')}>
           Coup de feu
         </button>
+        <button type="button" className="btn" onClick={() => openGroup()}>
+          ＋ Groupe
+        </button>
         <button type="button" className="btn" onClick={() => setPanel('stats')}>
           Services et stats
         </button>
         <button type="button" className="btn" onClick={() => setPanel('close')}>
           {worthKeeping(state) ? 'Clore le service' : 'Nouveau service'}
         </button>
+        {accessExpired && !updateReady && (
+          <button
+            type="button"
+            className="btn ml-auto border-accent text-accent"
+            data-reconnect
+            onClick={() =>
+              window.confirm(
+                'Session expirée : les mises à jour ne peuvent plus arriver. Se reconnecter maintenant (réseau nécessaire, hors service) ? Les bons et l’historique restent sur cet appareil.',
+              ) && reconnect()
+            }
+          >
+            Se reconnecter
+          </button>
+        )}
         {updateReady && (
           <button
             type="button"
@@ -378,6 +430,22 @@ export function App() {
       </Dialog>
       <Dialog open={panel === 'history'} onClose={close} label="Historique">
         <HistoryDialog sent={state.sent} onClose={close} />
+      </Dialog>
+      <Dialog open={panel === 'group' && !!group} onClose={close} onBackdrop={() => window.confirm('Fermer sans enregistrer le groupe ?') && close()} label="Groupe">
+        {group && (
+          <GroupDialog
+            key={group.key}
+            original={group.original}
+            orders={state.orders}
+            catalog={catalog}
+            onCatalog={saveCatalog}
+            ownSides={ownSides}
+            onOwnSides={saveOwnSides}
+            onCommit={commitGroup}
+            onRemove={removeOrder}
+            onClose={close}
+          />
+        )}
       </Dialog>
       <Dialog open={panel === 'close'} onClose={close} label="Clôture du service">
         <CloseDialog
